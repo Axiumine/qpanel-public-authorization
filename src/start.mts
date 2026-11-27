@@ -1,0 +1,104 @@
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
+import { readKek, readKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+
+import { createServer, ENDPOINT } from './app.mts'
+import { type Config, loadConfig } from './config.mts'
+import { logError } from './lib/log.mts'
+import { connectRedis } from './redis.mts'
+
+/** Shown in `pg_stat_activity.application_name`: tells this service's connections apart on the server. */
+export const APPLICATION_NAME = 'qpanel-public-authorization'
+
+/**
+ * The most connections the pool opens. The app role is limited to 40 for the four services (`sql/bootstrap.sql` of
+ * `qpanel-db-setup`), and a login or a setup needs one at a time, so each service keeps its share small.
+ */
+export const DATABASE_POOL_SIZE = 5
+
+/** An idle connection the server dropped (a restart, a failover): the pool already replaced it, so this is a notice. */
+export function reportPoolError(error: Error): void {
+  logError('PostgreSQL pool error', error)
+}
+
+/** A running service. */
+export interface Service {
+  /** The port it listens on: the configured one, or the one the system picked for `PORT=0`. */
+  readonly port: number
+  /** Drains the HTTP server, then closes the database pool and Redis. Safe to call twice. */
+  stop(): Promise<void>
+}
+
+/** Where the boot notices go. `process.stdout` in the service; a test passes its own to read them. */
+export interface Output {
+  print(text: string): void
+}
+
+function listen(server: Server, { port, host }: Pick<Config, 'port' | 'host'>): Promise<number> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen({ port, host }, () => {
+      server.off('error', reject)
+      resolve((server.address() as AddressInfo).port)
+    })
+  })
+}
+
+/**
+ * The composition root: reads the configuration, connects Redis and PostgreSQL, loads the Keygrip signing keys, builds the
+ * server and listens. Whatever fails on the way releases what was opened before it and rejects with the cause, so the process
+ * leaves with a non-zero code instead of half a service.
+ *
+ * ⚠️ `env` is `process.env` in the service. koa-utils builds its Redis client from `process.env` when it is first imported, so
+ * the Redis variables must be in `process.env`; `REDIS_KEY`, `DATABASE_URL` and the rest are read from `env` here.
+ */
+export async function start(env: NodeJS.ProcessEnv, output: Output): Promise<Service> {
+  const config = loadConfig(env)
+  const keys = createKeyspace(config.redisKey)
+  const kek = readKek(config.keygripKek)
+
+  // Run last to first when the service stops or fails to start: the HTTP server, then the pool, then Redis.
+  const cleanups: Array<() => Promise<void>> = []
+  const release = async (): Promise<void> => {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  }
+
+  try {
+    const redis = await connectRedis()
+    cleanups.push(() => redis.close())
+
+    const db = createDatabase({
+      connectionString: config.databaseUrl,
+      max: DATABASE_POOL_SIZE,
+      applicationName: APPLICATION_NAME,
+      onPoolError: reportPoolError
+    })
+    cleanups.push(() => db.destroy())
+
+    // A service that cannot unwrap the signing keys refuses to boot: it would sign cookies its siblings cannot verify.
+    const keygrip = await readKeygrip(redis.client, keys, kek)
+
+    const { apollo, httpServer } = await createServer({
+      db,
+      redis: redis.client,
+      keys,
+      keygripKeys: keygrip.keys.map((key) => key.material),
+      production: config.production,
+      trustProxy: config.trustProxy
+    })
+    cleanups.push(() => apollo.stop())
+
+    const port = await listen(httpServer, config)
+    output.print(
+      `Serving http://${config.host}:${String(port)}${ENDPOINT} (Keygrip key set version ${String(keygrip.version)}).\n`
+    )
+
+    return { port, stop: release }
+  } catch (error) {
+    await release()
+    throw error
+  }
+}

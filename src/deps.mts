@@ -1,0 +1,21 @@
+import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import type { Kysely } from 'kysely'
+
+import type { RedisStore } from './redis.mts'
+
+/**
+ * What the server is built from. Everything the resolvers touch arrives here, so a test builds the same server over its own
+ * database, its own Redis prefix and its own signing keys, and `start.mts` builds it over the real ones.
+ */
+export interface AppDeps {
+  /** The `qpanel_<env>_app` role: data access and no DDL. */
+  readonly db: Kysely<Database>
+  readonly redis: RedisStore
+  /** Every Redis key of this environment, built from `REDIS_KEY`. A key is never built by hand. */
+  readonly keys: Keyspace
+  /** The Keygrip signing keys, newest first (`readKeygrip`): the first one signs, every one verifies. */
+  readonly keygripKeys: readonly string[]
+  readonly production: boolean
+  readonly trustProxy: boolean
+}

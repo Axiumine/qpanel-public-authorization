@@ -1,0 +1,93 @@
+# qPanel's own Semgrep rules for qpanel-public-authorization. The registry packs (p/typescript, p/secrets) are vendored next to
+# this file in vendor/, and the yarn scripts load the whole directory with `--config semgrep/`. The scan covers src/ only, so a
+# finding here is a finding in shipped code.
+#
+# This service sits on the front door of a credential vault: it sees the admin's password, the setup token and the refresh
+# token. The rules below keep those out of logs and errors, keep the hashing cost where the policy puts it, and keep raw SQL
+# and weak randomness out of the code. Everything else is the vendored packs' and ESLint's job.
+rules:
+  # Console output ends up in journald, in a terminal scrollback and in whatever collects them. The setup token is printed on
+  # purpose, once, through `Output.print` (src/start.mts), which this rule does not touch: that is the one doorway.
+  - id: qpanel-no-log-secret
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Do not log a password, a token, a cookie, a hash, a key or a connection string. A log line names what happened and to which kind of thing, never the value. The setup token is announced once through Output.print at boot and nowhere else.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    # metavariable-regex is anchored at the start of the matched text, hence the leading `.*`.
+    patterns:
+      - pattern-either:
+          - pattern: console.$M(..., $ARG, ...)
+          - patterns:
+              - pattern: $L.$M(..., $ARG, ...)
+              - metavariable-regex:
+                  metavariable: $L
+                  regex: (?i)^(logger|log)$
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?i).*(password|passwd|secret|token|cookie|authorization|hash|kek|keygrip|database_url|connectionstring|master_?key)
+
+  # An error's message reaches logs, Sentry and GraphQL responses. qpanel-common's errors carry fixed messages for the same reason.
+  - id: qpanel-no-secret-in-error
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Do not put a password, a token, a hash or a key in an error. Its message reaches logs and GraphQL responses; name what failed in fixed words.
+    metadata:
+      category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: new $ERROR(..., $ARG, ...)
+          - pattern: new $ERROR(`...${$ARG}...`)
+      - metavariable-regex:
+          metavariable: $ERROR
+          regex: ^(Error|TypeError|RangeError|GraphQLError)$
+      - metavariable-regex:
+          metavariable: $ARG
+          regex: (?i)^(password|passwd|passphrase|secret|token|setupToken|accessToken|refreshToken|cookie|hash|passwordHash|kek|key|keys)$
+
+  # The hashing cost is a policy (14 rounds, CLAUDE.md of the workspace), kept in one constant. A literal below it weakens every
+  # hash it writes; the constant itself is a literal too, so only a call with a number in the cost position is flagged.
+  - id: qpanel-bcrypt-rounds-from-constant
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Pass the bcrypt cost as BCRYPT_ROUNDS (src/lib/auth/password.mts), never as a number: the policy is 14 rounds, and a literal drifts.
+    metadata:
+      category: security
+      confidence: HIGH
+    patterns:
+      - pattern-either:
+          - pattern: hash(..., $N)
+          - pattern: hashSync(..., $N)
+          - pattern: $B.hash(..., $N)
+          - pattern: $B.hashSync(..., $N)
+      - metavariable-regex:
+          metavariable: $N
+          regex: ^\d+$
+
+  # Every query is built with Kysely, so a value is always a parameter. `sql.raw` writes text into the statement as it is.
+  - id: qpanel-no-sql-raw
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Do not use sql.raw: it writes text into the statement without a parameter. Use the query builder, or the sql`` tag with ${value} placeholders.
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: sql.raw(...)
+
+  # Tokens, cookies and the setup token come from node:crypto. ESLint bans Math.random too; this is the second lock, for a scan
+  # that runs where ESLint does not.
+  - id: qpanel-no-math-random
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Math.random is not a source of secrets. Tokens and ids come from node:crypto (randomBytes, randomUUID) or from qpanel-common.
+    metadata:
+      category: security
+      confidence: HIGH
+    pattern: Math.random()

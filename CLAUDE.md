@@ -1,0 +1,81 @@
+# qpanel-public-authorization
+
+qPanel's front door: the GraphQL service (Koa 3 + Apollo Server 5, port **4141**, endpoint `/public-authorization`) that serves what
+needs no session: whether the instance has an admin yet, the first-run setup, and login. Not published, not imported by anyone.
+It is the template the other three services (4142, 4143, 4144) copy, so its layout is the conventional one.
+
+**Read the parent first**: `../../CLAUDE.md` (workspace rules: stack, git flow, secrets, registry, CI, auth model). This file holds only
+the traps of this repo. The reference project is the blueprint's public authorization service; when this file is silent, do what it does.
+
+| Need | File |
+|---|---|
+| what it serves, env variables, how to run, the setup-token flow, audit actions | [`README.md`](./README.md) |
+| tables and Redis keys it touches | parent `docs/data-model.md` |
+| session helpers, rate limits, the one-shot tokens, the Keygrip key set | `@thedoctorweb_agency/qpanel-common` (its `README.md`) |
+
+## Layout
+
+```
+src/index.mts            process wiring only (env files, signals): exempt from coverage and mutation
+src/start.mts            composition root: config, Redis, pool, Keygrip keys, server, listen, stop
+src/app.mts              Koa + Apollo: error handler, body parser, POST-only endpoint, /health
+src/config.mts           the environment, read once; messages name a variable, never a value
+src/env.mts              the env-file loader (workspace shared file, then the repo's own), never overriding an exported value
+src/redis.mts            koa-utils' Redis client, imported dynamically after the env files are loaded
+src/deps.mts             what every resolver gets: db, redis, keyspace, signing keys
+src/graphQLPublic/       context, schema, queries/, mutations/, types/ (one file per field, wrapped by `resolver()`)
+src/lib/                 plain functions with no GraphQL in them: admin/, auth/, audit/, graphql/, http/, log
+test/unit/               no datastore
+test/integration/        the real server on an ephemeral port, the real `qpanel_test` database and the real Redis cluster
+test/support/            env, redis (prefix + tracked cleanup), db (admin lock), server helpers
+```
+
+## Hard rules
+
+⚠️ **Never run `yarn test:mutation` / `stryker` by hand.** `pre-push` and CI are its callers. Reproduce a survivor by applying the mutant
+to the source by hand and running `yarn test`. Never lower a threshold in `vitest.config.mts` or `stryker.config.mjs`; never write
+`ignoreStatic`; never exclude a file in `stryker.config.mjs`. A mutant no test can tell apart gets a `// Stryker disable next-line`
+with the argument beside it, or better, code restructured so it does not exist.
+
+⚠️ **Never connect to a datastore except as the app role and the `qpanel_dev` Redis user, and never run DDL.** The integration tests use
+`DATABASE_URL_TEST` (checked: `qpanel_test` as `qpanel_test_app`) and Redis as `qpanel_dev` under `qpanel_dev:test:<run id>:` (checked in
+`test/support/redis.mts`). The schema of `qpanel_test` is made by `qpanel-db-setup` (`yarn migrate:up --test` there), and ⚠️ its own test
+suite resets that schema: run the migrations again if `qpanel.admin` does not exist.
+
+⚠️ **No secret in a log, an error, a GraphQL response or a test name.** Passwords, tokens, cookies, hashes, the KEK and connection strings
+never appear in a message. `describeError` prints a name and a message only for an `Error`; anything else becomes a fixed sentence. The one
+plaintext the service ever prints is the setup token, once, through `Output.print` (`src/start.mts`). Semgrep (`semgrep/custom.yml`) checks it.
+
+⚠️ **koa-utils builds its Redis client when its module is first evaluated, from `process.env`.** That is why `src/redis.mts` imports it
+dynamically, after `index.mts` has loaded the env files. One service per process: the client is a module singleton, and `start()` closes it
+when the service stops (the boot test starts and stops several in a row, which works).
+
+⚠️ **graphql must be one copy.** Under vitest, Vite and Node would resolve `graphql` to two files and Apollo would refuse the schema
+("another module or realm"). `vitest.config.mts` and `vitest.mutation.config.mts` alias the bare name to the file Node picks. A new
+test config needs the same alias.
+
+⚠️ **The `admin` table is a singleton shared by every test of every process.** A test that reads or writes it uses `useEmptyAdminTable`
+(`test/support/db.mts`): a PostgreSQL advisory lock for the whole test, the table emptied before and after. The `audit_event` table is
+append-only for the app role, so a test never cleans it: it finds its own rows by a unique `User-Agent` it sends.
+
+⚠️ **Keygrip algorithm.** The Koa app signs and verifies cookies with `new Keygrip(keys, 'sha512')` (`KEYGRIP_ALGORITHM` in `src/app.mts`).
+It must match the other three services; `TODO(common)`: export it from `qpanel-common/session/keygrip`.
+
+## Traps
+
+- **Errors**: use the `throw*` helpers of `@axiumine/koa-utils` (`graphQL/throw/*`) inside a resolver written with `resolver()`
+  (`src/lib/graphql/resolver.mts`). A `GraphQLError` passes through; anything else is logged and becomes a plain 500.
+- **Apollo status**: a resolver error whose field is non-null leaves no data, and Apollo then uses `extensions.http.status` of the error.
+- **`.mts` sources import each other with `.mts` specifiers** (`rewriteRelativeImportExtensions`); `yarn build` compiles `src/` to
+  `dist/*.mjs`. `yarn typecheck` (`tsconfig.test.json`) is the one that reads `test/` and the vitest configs.
+- **Env variables are `PORT`, `HOST`, `NODE_ENV`, `TRUST_PROXY` and the shared keys** (`env.example`). `DSN` (Sentry) is not wired.
+- **The Qodana gate needs `QODANA_TOKEN` in this repo's `.env`** (see `env.example`). Without it `pre-commit` and `pre-push` block;
+  `SKIP_QODANA=1` skips that gate only, and says so. Never read or print `.env`.
+- **semgrep is native, trivy needs a writable cache**: if `~/.cache/trivy/db` is owned by root, run it with `TRIVY_CACHE_DIR` elsewhere.
+
+## Version control
+
+Parent rules apply: never commit on `main`, branch `git switch -c <type>/<slug>`, commit with `<type>(<scope>): <subject>` (AI commits
+start with 🤖, no `Co-Authored-By` trailer), merge `--ff-only`, push `main` over HTTPS with `gh` as the credential helper, delete the
+branch. Two spaces, no semicolons, single quotes, `printWidth` 129, `trailingComma` none; shell scripts and hooks stay tab-indented.
+Everything is English. Node `^26.13.1`, Yarn 4.18.1.
