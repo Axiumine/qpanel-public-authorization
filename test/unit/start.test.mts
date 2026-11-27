@@ -1,3 +1,4 @@
+import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { connectRedis } from '../../src/redis.mts'
@@ -6,6 +7,13 @@ import { DATABASE_POOL_SIZE, reportPoolError, start } from '../../src/start.mts'
 // `start` reaches Redis through this module only, so a unit test can hand it a store that answers nothing: the Keygrip record is
 // missing, the boot fails, and what it had opened is released.
 vi.mock('../../src/redis.mts', () => ({ connectRedis: vi.fn() }))
+
+// The real `createDatabase`, watched: what the service asks of it is what a test of the values it passes can read.
+vi.mock('@thedoctorweb_agency/qpanel-common/db/createDatabase', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@thedoctorweb_agency/qpanel-common/db/createDatabase')>()
+
+  return { ...original, createDatabase: vi.fn(original.createDatabase) }
+})
 
 /** A complete environment whose datastores do not exist: `start` must fail before it opens any of them. */
 function unreachableEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -63,6 +71,24 @@ describe('start, when the boot fails after it opened Redis and the pool', () => 
     await expect(start(unreachableEnv(), silent)).rejects.toThrow(/^No Keygrip key set in Redis/)
 
     expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('opens its database pool under the name of the service, small, and reports idle failures', async () => {
+    const close = vi.fn(() => Promise.resolve())
+    vi.mocked(connectRedis).mockResolvedValueOnce({ client: emptyStore, close } as unknown as Awaited<
+      ReturnType<typeof connectRedis>
+    >)
+
+    await expect(start(unreachableEnv(), silent)).rejects.toThrow(/^No Keygrip key set in Redis/)
+
+    // The name is a literal on purpose: it tells this service's connections apart in pg_stat_activity, and a test that read the
+    // exported constant would agree with any value of it. (A real database could not tell: the workers of a mutation run share one.)
+    expect(createDatabase).toHaveBeenCalledExactlyOnceWith({
+      connectionString: unreachableEnv()['DATABASE_URL'],
+      max: 5,
+      applicationName: 'qpanel-public-authorization',
+      onPoolError: reportPoolError
+    })
   })
 
   it('logs a cleanup that fails on top of it, and still rejects with the cause', async () => {
