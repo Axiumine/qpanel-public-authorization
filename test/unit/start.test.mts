@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { connectRedis } from '../../src/redis.mts'
 import { DATABASE_POOL_SIZE, reportPoolError, start } from '../../src/start.mts'
+
+// `start` reaches Redis through this module only, so a unit test can hand it a store that answers nothing: the Keygrip record is
+// missing, the boot fails, and what it had opened is released.
+vi.mock('../../src/redis.mts', () => ({ connectRedis: vi.fn() }))
 
 /** A complete environment whose datastores do not exist: `start` must fail before it opens any of them. */
 function unreachableEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -43,6 +48,33 @@ describe('start, before it opens anything', () => {
 
     expect(failure).toBeInstanceOf(Error)
     expect(String((failure as Error).message)).not.toContain('c2hvcnQ=')
+  })
+})
+
+describe('start, when the boot fails after it opened Redis and the pool', () => {
+  const emptyStore = { hGetAll: () => Promise.resolve({}) }
+
+  it('closes them and rejects with the cause', async () => {
+    const close = vi.fn(() => Promise.resolve())
+    vi.mocked(connectRedis).mockResolvedValueOnce({ client: emptyStore, close } as unknown as Awaited<
+      ReturnType<typeof connectRedis>
+    >)
+
+    await expect(start(unreachableEnv(), silent)).rejects.toThrow(/^No Keygrip key set in Redis/)
+
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('logs a cleanup that fails on top of it, and still rejects with the cause', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const close = vi.fn(() => Promise.reject(new Error('The client is closed')))
+    vi.mocked(connectRedis).mockResolvedValueOnce({ client: emptyStore, close } as unknown as Awaited<
+      ReturnType<typeof connectRedis>
+    >)
+
+    await expect(start(unreachableEnv(), silent)).rejects.toThrow(/^No Keygrip key set in Redis/)
+
+    expect(log).toHaveBeenCalledExactlyOnceWith('Cleanup after a failed start failed: Error: The client is closed')
   })
 })
 

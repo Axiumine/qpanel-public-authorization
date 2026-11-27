@@ -2,6 +2,7 @@ import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import type { Kysely } from 'kysely'
 
+import type { PasswordHasher } from './lib/auth/password.mts'
 import type { RedisStore } from './redis.mts'
 
 /**
@@ -16,6 +17,8 @@ export interface AppDeps {
   readonly keys: Keyspace
   /** The Keygrip signing keys, newest first (`readKeygrip`): the first one signs, every one verifies. */
   readonly keygripKeys: readonly string[]
+  /** bcrypt at 14 rounds in the service; a test passes a cheaper one. */
+  readonly passwords: PasswordHasher
   readonly production: boolean
   readonly trustProxy: boolean
 }

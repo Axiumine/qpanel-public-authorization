@@ -1,19 +1,23 @@
 import { randomBytes } from 'node:crypto'
 import { createServer as createNetServer, type Server } from 'node:net'
 
+import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { checkSetupToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ENDPOINT } from '../../src/app.mts'
 import { start } from '../../src/start.mts'
-import { testDatabaseUrl } from '../support/db.mts'
+import { openTestDatabase, testDatabaseUrl, useEmptyAdminTable } from '../support/db.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
 
 // ⚠️ One boot test file per process: koa-utils builds its Redis client when its module is first evaluated, and `start` closes
 // it when the service stops. The tests below run one after the other and each one opens and closes it again.
 
 let run: RedisTestRun
+let db: Kysely<Database>
 const kek = randomBytes(32)
 const output = { print: vi.fn<(text: string) => void>() }
 
@@ -33,6 +37,7 @@ function envFor(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
 
 beforeAll(async () => {
   run = await openRedisTestRun()
+  db = openTestDatabase()
 })
 
 beforeEach(() => {
@@ -45,8 +50,12 @@ afterEach(() => {
 })
 
 afterAll(async () => {
+  await db.destroy()
   await run.close()
 })
+
+// Booting reads the admin table (to decide whether to announce a setup token), so every test of this file holds the admin lock.
+useEmptyAdminTable(() => db)
 
 describe('start', () => {
   it('releases what it opened and rejects when the Keygrip record is not in Redis', async () => {
@@ -94,7 +103,8 @@ describe('start', () => {
 
       try {
         expect(service.port).toBeGreaterThan(0)
-        expect(output.print).toHaveBeenCalledExactlyOnceWith(
+        expect(output.print).toHaveBeenNthCalledWith(
+          1,
           `Serving http://127.0.0.1:${String(service.port)}${ENDPOINT} (Keygrip key set version 1).\n`
         )
 
@@ -106,6 +116,57 @@ describe('start', () => {
       }
 
       await expect(fetch(`http://127.0.0.1:${String(service.port)}/health`)).rejects.toThrow()
+    })
+
+    it('stops the server first and the rest after it, then rejects with the failure of a cleanup that failed', async () => {
+      const service = await start(envFor(), output)
+      const destroy = vi.spyOn(Kysely.prototype, 'destroy').mockRejectedValueOnce(new Error('the pool did not close'))
+
+      await expect(service.stop()).rejects.toThrow('the pool did not close')
+
+      expect(destroy).toHaveBeenCalledOnce()
+      await expect(fetch(`http://127.0.0.1:${String(service.port)}/health`)).rejects.toThrow()
+      await expect(service.stop()).resolves.toBeUndefined()
+    })
+
+    it('prints the setup token once, after the service is up, while there is no admin', async () => {
+      const service = await start(envFor(), output)
+
+      try {
+        expect(output.print).toHaveBeenCalledTimes(2)
+        const banner = String(output.print.mock.calls[1]?.[0])
+        const token = banner
+          .split('\n')
+          .find((line) => line.startsWith('    '))
+          ?.trim()
+        expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+        expect(await checkSetupToken(run.cluster, createKeyspace(run.prefix), String(token))).toBe(true)
+        expect(output.print.mock.calls.filter(([text]) => String(text).includes(String(token)))).toHaveLength(1)
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('prints no setup token once the admin exists', async () => {
+      await db.insertInto('admin').values({ email: 'owner@example.com', passwordHash: 'a-hash' }).execute()
+      const service = await start(envFor(), output)
+
+      try {
+        expect(output.print).toHaveBeenCalledOnce()
+        expect(String(output.print.mock.calls[0]?.[0])).toMatch(/^Serving /)
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('releases what it opened and rejects when the admin table cannot be read at boot', async () => {
+      const unreachable = testDatabaseUrl().replace('/qpanel_test', '/qpanel_no_such_database')
+
+      await expect(start(envFor({ DATABASE_URL: unreachable }), output)).rejects.toThrow()
+
+      // It had started listening by then, and said so; no setup token was printed.
+      expect(output.print).toHaveBeenCalledOnce()
+      expect(String(output.print.mock.calls[0]?.[0])).toMatch(/^Serving /)
     })
   })
 })

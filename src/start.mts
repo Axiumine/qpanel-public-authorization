@@ -7,7 +7,12 @@ import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keysp
 
 import { createServer, ENDPOINT } from './app.mts'
 import { type Config, loadConfig } from './config.mts'
+import type { AppDeps } from './deps.mts'
+import { createPasswordHasher } from './lib/auth/password.mts'
+import { createCleanupStack } from './lib/cleanupStack.mts'
 import { logError } from './lib/log.mts'
+import { announceSetupToken } from './lib/setup/setupToken.mts'
+import type { Output } from './output.mts'
 import { connectRedis } from './redis.mts'
 
 /** Shown in `pg_stat_activity.application_name`: tells this service's connections apart on the server. */
@@ -30,11 +35,6 @@ export interface Service {
   readonly port: number
   /** Drains the HTTP server, then closes the database pool and Redis. Safe to call twice. */
   stop(): Promise<void>
-}
-
-/** Where the boot notices go. `process.stdout` in the service; a test passes its own to read them. */
-export interface Output {
-  print(text: string): void
 }
 
 function listen(server: Server, { port, host }: Pick<Config, 'port' | 'host'>): Promise<number> {
@@ -61,10 +61,7 @@ export async function start(env: NodeJS.ProcessEnv, output: Output): Promise<Ser
   const kek = readKek(config.keygripKek)
 
   // Run last to first when the service stops or fails to start: the HTTP server, then the pool, then Redis.
-  const cleanups: Array<() => Promise<void>> = []
-  const release = async (): Promise<void> => {
-    for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
-  }
+  const cleanups = createCleanupStack()
 
   try {
     const redis = await connectRedis()
@@ -81,14 +78,16 @@ export async function start(env: NodeJS.ProcessEnv, output: Output): Promise<Ser
     // A service that cannot unwrap the signing keys refuses to boot: it would sign cookies its siblings cannot verify.
     const keygrip = await readKeygrip(redis.client, keys, kek)
 
-    const { apollo, httpServer } = await createServer({
+    const deps: AppDeps = {
       db,
       redis: redis.client,
       keys,
       keygripKeys: keygrip.keys.map((key) => key.material),
+      passwords: createPasswordHasher(),
       production: config.production,
       trustProxy: config.trustProxy
-    })
+    }
+    const { apollo, httpServer } = await createServer(deps)
     cleanups.push(() => apollo.stop())
 
     const port = await listen(httpServer, config)
@@ -96,9 +95,19 @@ export async function start(env: NodeJS.ProcessEnv, output: Output): Promise<Ser
       `Serving http://${config.host}:${String(port)}${ENDPOINT} (Keygrip key set version ${String(keygrip.version)}).\n`
     )
 
-    return { port, stop: release }
+    // Last, once the service is up: a setup token printed for a service that then failed to listen would be a token for nothing.
+    await announceSetupToken(deps, output)
+
+    return {
+      port,
+      stop: async () => {
+        const [failure] = await cleanups.release()
+        if (failure !== undefined) throw failure
+      }
+    }
   } catch (error) {
-    await release()
+    // The cause of the failed boot is what the caller needs: a cleanup that fails on top of it is logged, not thrown instead.
+    for (const failure of await cleanups.release()) logError('Cleanup after a failed start failed', failure)
     throw error
   }
 }

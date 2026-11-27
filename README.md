@@ -18,6 +18,50 @@ are off when `NODE_ENV=production`.
 | Operation | Public | What |
 |---|---|---|
 | `setupStatus { adminExists }` | yes | whether the singleton `admin` row exists: the SPA shows the setup form until it does |
+| `setupAdmin(email, password, setupToken) { accessToken }` | yes | first-run setup: creates the one admin and logs it in. See below |
+
+## First run: the setup token and `setupAdmin`
+
+While the `admin` table is empty, the service mints a **setup token** at every boot (ADR-008): 32 random bytes, base64url, stored in Redis
+as its SHA-256 for 7 days and printed **once** to the service's stdout, in a banner, right after the `Serving ...` line. A restart
+replaces it, so only the last token printed works. It is never logged anywhere else. Once the admin exists the service prints nothing
+and deletes whatever token is left.
+
+`setupAdmin(email, password, setupToken)` checks, in this order and stopping at the first failure:
+
+| Check | Answer |
+|---|---|
+| the caller's address is under the `setup` limit (10 attempts an hour, counted first) | `429 Too Many Requests` |
+| the `admin` table is still empty | `409`, "The admin account already exists." |
+| `setupToken` is the one issued | `403 Forbidden` (nothing is said about the other inputs before the token is right) |
+| `email` is an address | `400`, "Enter a valid email address." |
+| `password` follows the policy below | `400`, the first rule it breaks |
+
+Then it hashes the password (bcrypt, 14 rounds), inserts the singleton row and the `admin_setup` audit event in **one transaction** (a
+request that lost a race fails on the primary key and answers `409`), deletes the token, and logs the admin in: the payload carries the
+access token and the refresh token goes into the cookie, as for a login (ADR-008). A rejected attempt does not consume the token.
+
+**Password policy** (the admin's, chosen here and checked at setup; a later password change must apply the same): at least 12
+characters, at most 72 bytes of UTF-8 (bcrypt reads no further), at least three of the four classes (lower-case letters, upper-case
+letters, digits, anything else), and it must not contain the name part of the email address (when that has four or more
+characters). The email is stored trimmed and lower-case.
+
+## The session a setup or a login opens
+
+The payload is `{ accessToken }`, a bare uuid: the SPA keeps it in memory and sends `Authorization: Bearer access:<accessToken>`. The
+refresh token is not in the payload: it is the `refresh_token` cookie (a bare uuid) with its `refresh_token.sig`, signed with the
+Keygrip keys, `HttpOnly`, `SameSite=Strict`, `Path=/`; `Secure` is added by nginx. The session behind them is made by
+`qpanel-common` (`createSession`): an access token of 30 to 90 minutes, a refresh session capped at 1 day, never extended.
+
+## Audit trail
+
+The service appends to `audit_event`: it can insert and read, never update or delete.
+
+| Action | When | `entity_type` / `entity_id` | `detail` |
+|---|---|---|---|
+| `admin_setup` | `setupAdmin` created the admin | `admin` / `1` | none |
+
+Every row carries the caller's address (`ip`) and `User-Agent` (cut at 512 characters). No row ever holds a password, a token or a hash.
 
 ## Errors
 

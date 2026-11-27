@@ -59,7 +59,7 @@ describe(`the GraphQL endpoint ${ENDPOINT}`, () => {
     expect(response.status).toBe(405)
   })
 
-  it('refuses a POST whose content type a form could send (csrfPrevention)', async () => {
+  it('refuses a POST whose content type a form could send, and says it is a CSRF guard (csrfPrevention)', async () => {
     const response = await fetch(`${server.url}${ENDPOINT}`, {
       method: 'POST',
       headers: { 'content-type': 'text/plain' },
@@ -67,6 +67,7 @@ describe(`the GraphQL endpoint ${ENDPOINT}`, () => {
     })
 
     expect(response.status).toBe(400)
+    expect(await response.text()).toContain('Cross-Site Request Forgery')
   })
 
   it('answers a query', async () => {
@@ -123,5 +124,43 @@ describe(`the GraphQL endpoint ${ENDPOINT}`, () => {
     await fetch(`${server.url}${ENDPOINT}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' })
 
     expect(log).not.toHaveBeenCalled()
+  })
+})
+
+describe('what the server tells a stranger, by mode', () => {
+  const TYPO = '{ setupStatuz { adminExists } }'
+  const INTROSPECTION = '{ __schema { queryType { name } } }'
+
+  it('in development, answers introspection and hints at the field a typo meant', async () => {
+    const introspection = await postGraphQL(server, INTROSPECTION)
+    const typo = await postGraphQL(server, TYPO)
+
+    expect(introspection.body).toEqual({ data: { __schema: { queryType: { name: 'Query' } } } })
+    expect(typo.body.errors[0].message).toContain('Did you mean "setupStatus"?')
+  })
+
+  it('in production, refuses introspection and keeps the names of the schema to itself', async () => {
+    const production = await listenTestServer(createTestDeps(run, db, { production: true }))
+
+    try {
+      const introspection = await postGraphQL(production, INTROSPECTION)
+      const typo = await postGraphQL(production, TYPO)
+
+      expect(introspection.status).toBe(400)
+      expect(introspection.body.errors[0].message).toContain('introspection')
+      expect(introspection.body.data).toBeUndefined()
+      expect(typo.status).toBe(400)
+      expect(typo.body.errors[0].message).not.toContain('setupStatus')
+      expect(await postGraphQL(production, '{ setupStatus { adminExists } }').then((response) => response.status)).toBe(200)
+    } finally {
+      await production.stop()
+    }
+  })
+
+  it('never puts a stack trace in an error, in any mode', async () => {
+    const typo = await postGraphQL(server, TYPO)
+
+    expect(typo.body.errors[0].extensions).toEqual({ code: 'GRAPHQL_VALIDATION_FAILED' })
+    expect(JSON.stringify(typo.body)).not.toContain('stacktrace')
   })
 })

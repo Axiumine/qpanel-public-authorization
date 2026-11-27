@@ -26,3 +26,10 @@ export function normalizeIp(raw: string): string | null {
 export function describeClient(ip: string, userAgent: string): ClientInfo {
   return { ip: normalizeIp(ip), userAgent: userAgent === '' ? null : userAgent.slice(0, USER_AGENT_MAX_LENGTH) }
 }
+
+/** What a rate limit counts a caller by: the address, or one shared bucket for the callers whose address is unknown. */
+export const UNKNOWN_CLIENT = 'unknown'
+
+export function rateLimitIdentity(client: ClientInfo): string {
+  return client.ip ?? UNKNOWN_CLIENT
+}

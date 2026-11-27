@@ -7,6 +7,7 @@ import type { Kysely } from 'kysely'
 
 import { createServer, ENDPOINT, type ServerHandles } from '../../src/app.mts'
 import type { AppDeps } from '../../src/deps.mts'
+import { createPasswordHasher } from '../../src/lib/auth/password.mts'
 import type { RedisStore } from '../../src/redis.mts'
 import type { RedisTestRun } from './redis.mts'
 
@@ -22,6 +23,8 @@ export function createTestDeps(run: RedisTestRun, db: Kysely<Database>, override
     redis: run.cluster as unknown as RedisStore,
     keys: createKeyspace(run.prefix),
     keygripKeys: randomKeygripKeys(),
+    // 4 rounds, bcrypt's minimum: the tests need a hash that verifies, not one that is slow to guess. The 14 is proved in password.test.mts.
+    passwords: createPasswordHasher(4),
     production: false,
     trustProxy: false,
     ...overrides
