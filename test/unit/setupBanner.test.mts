@@ -3,14 +3,20 @@ import { describe, expect, it } from 'vitest'
 import { formatSetupBanner } from '../../src/lib/setup/setupToken.mts'
 
 describe('formatSetupBanner', () => {
-  const banner = formatSetupBanner('the-token-value')
+  // Made inside each test, never while the file is collected: Stryker runs a mutant of code that executes at collection as a
+  // "static" one, and a mutant like that has no test it is attributed to.
+  const makeBanner = (): string => formatSetupBanner('the-token-value')
 
   it('shows the token once, on a line of its own', () => {
+    const banner = makeBanner()
+
     expect(banner.split('the-token-value')).toHaveLength(2)
     expect(banner.split('\n')).toContain('    the-token-value')
   })
 
   it('says why, how long the token lives and that it is printed nowhere else', () => {
+    const banner = makeBanner()
+
     expect(banner).toContain('qPanel has no admin account yet.')
     expect(banner).toContain('valid for 7 days')
     expect(banner).toContain('replaced by a new one on every restart')
@@ -18,6 +24,7 @@ describe('formatSetupBanner', () => {
   })
 
   it('stands out: a rule above and below, and it ends with a newline', () => {
+    const banner = makeBanner()
     const lines = banner.split('\n')
 
     expect(lines[0]).toBe('')
