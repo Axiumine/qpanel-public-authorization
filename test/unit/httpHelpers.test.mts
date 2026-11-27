@@ -27,7 +27,8 @@ describe('normalizeIp', () => {
     ['an upper-case IPv4-mapped IPv6 address', '::FFFF:10.0.0.1', '10.0.0.1'],
     ['an IPv6 address with a zone id', 'fe80::1%eth0', 'fe80::1'],
     ['an IPv6 address with an empty zone id', 'fe80::1%', 'fe80::1'],
-    ['an IPv6 loopback', '::1', '::1']
+    ['an IPv6 loopback', '::1', '::1'],
+    ['an IPv4-mapped address written in hex, which is an IPv6 address like any other', '::ffff:7f00:1', '::ffff:7f00:1']
   ])('keeps %s as the address an inet column accepts', (_label, raw, expected) => {
     expect(normalizeIp(raw)).toBe(expected)
   })

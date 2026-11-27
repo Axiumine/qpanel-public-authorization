@@ -29,7 +29,9 @@ describe('normalizeEmail', () => {
     ['a domain starting with a dot', 'owner@.com'],
     ['a domain ending with a dot', 'owner@example.'],
     ['whitespace inside', 'own er@example.com'],
-    ['a tab inside', 'owner@exam\tple.com']
+    ['a tab inside', 'owner@exam\tple.com'],
+    ['whitespace after the domain', 'owner@example.com x'],
+    ['an @ after the domain', 'owner@example.com@']
   ])('refuses %s', (_label, raw) => {
     expect(normalizeEmail(raw)).toBeNull()
   })
