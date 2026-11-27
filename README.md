@@ -130,8 +130,25 @@ close the PostgreSQL pool and Redis. The Keygrip key set is seeded and rotated w
 | `yarn lint:check`, `yarn typecheck` | ESLint + Prettier, and `tsc` over `src/` and `test/` |
 | `yarn test:unit` | no datastore: always runs |
 | `yarn test`, `yarn test:cov` | plus the integration suite: the real server on an ephemeral port, the `qpanel_test` database as `qpanel_test_app`, the Redis cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:`. `test:cov` gates 100% on all four metrics |
+| `yarn test:mutation:ci` | Gate 6 of CI only: Stryker over the unit tests and the files that need no datastore (`stryker.ci.config.mjs`) |
 | `yarn semgrep:ci` | the vendored packs and `semgrep/custom.yml`, over `src/` |
 | `yarn qodana` | the Qodana gate (needs `QODANA_TOKEN` in `.env`) |
 
 Mutation testing (`yarn test:mutation`) is run by `pre-push` and CI, never by hand. The integration suite needs the schema in
 `qpanel_test`: apply it from `qpanel-db-setup` with `yarn migrate:up --test` (that repo's own tests reset it).
+
+## CI
+
+`.github/workflows/gates.yml` runs on the owner's self-hosted runners, with no secret, and runs semgrep, trivy, lint, typecheck,
+`yarn test:unit` and `yarn test:mutation:ci`. It does **not** run the integration suite, the 100% coverage gate or the full mutation
+run: those need PostgreSQL with qPanel's schema and a Redis cluster, and the job starts neither. The reason is the schema, not the
+datastores: `sql/bootstrap.sql` and the migrations are in `qpanel-db-setup`, a private repository that is not a package, and a
+runner cannot clone it (no token on GitHub, no npm token anywhere on GitHub). Docker containers for PostgreSQL 18.7 and a 3-master
+Redis 8.10.3 cluster would start from the steps of `qpanel-common`'s and `qpanel-db-setup`'s `gates.yml`; they are left out until the
+schema can reach the job. The pre-commit and pre-push hooks are the callers of those gates meanwhile.
+
+To run everything in CI, the owner decides how the schema reaches a runner. The way that needs no secret on GitHub is a private npm
+package of `qpanel-db-setup` (its `sql/` and `migrations/` and the runner), published like `qpanel-common` (`yarn upload`, approved
+with 2FA), installed as a dev dependency of the four services: the read-only token on the runner host already reads that scope. The
+services' `gates.yml` would then start the two datastores, run `bootstrap.sql` and the migrations, and drop `test:unit` and
+`test:mutation:ci` from `package.json` so that `yarn test:cov` and `yarn test:mutation` run in full.

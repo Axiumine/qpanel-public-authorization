@@ -32,6 +32,14 @@
 # datastore declares `test:mutation:ci` — the same config with the datastore-only patterns
 # dropped — and that is what runs here.
 #
+# ⚠️ This service declares both: `test:unit` and `test:mutation:ci` (`stryker.ci.config.mjs`, unit tests only, the files
+# that need a datastore left out of `mutate`; the break threshold stays 100). No PostgreSQL and no Redis cluster is started
+# in this job, on purpose: the schema of the database lives in the private repository `qpanel-db-setup`
+# (`sql/bootstrap.sql` and the migrations), which a runner cannot clone without a token and which is not published as a
+# package, and the job holds no secret. A throwaway datastore with no schema in it would run nothing the integration suite
+# needs. What the owner has to decide to start them here is in README.md, "CI". Until then the integration suite, the
+# 100% coverage gate and the full mutation run are the local `pre-commit` and `pre-push` hooks' alone.
+#
 # Pre-scaffold: a package repo with no package.json yet has nothing to install or run. The
 # job says so, skips every step after it, and passes. The moment package.json exists every
 # gate it declares is mandatory.
