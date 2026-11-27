@@ -1,3 +1,4 @@
+import { once } from 'node:events'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
@@ -37,14 +38,14 @@ export interface Service {
   stop(): Promise<void>
 }
 
-function listen(server: Server, { port, host }: Pick<Config, 'port' | 'host'>): Promise<number> {
-  return new Promise((resolve, reject) => {
-    server.once('error', reject)
-    server.listen({ port, host }, () => {
-      server.off('error', reject)
-      resolve((server.address() as AddressInfo).port)
-    })
-  })
+/**
+ * Starts listening and answers the port. `once` rejects with the first `error` event (the port is taken, the address is not ours)
+ * and removes both of its listeners when it settles, so a later error is not swallowed.
+ */
+async function listen(server: Server, { port, host }: Pick<Config, 'port' | 'host'>): Promise<number> {
+  server.listen({ port, host })
+  await once(server, 'listening')
+  return (server.address() as AddressInfo).port
 }
 
 /**

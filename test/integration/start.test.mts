@@ -5,7 +5,7 @@ import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import { checkSetupToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
-import { Kysely } from 'kysely'
+import { Kysely, sql } from 'kysely'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ENDPOINT } from '../../src/app.mts'
@@ -127,6 +127,22 @@ describe('start', () => {
       expect(destroy).toHaveBeenCalledOnce()
       await expect(fetch(`http://127.0.0.1:${String(service.port)}/health`)).rejects.toThrow()
       await expect(service.stop()).resolves.toBeUndefined()
+    })
+
+    it('names its database connections after the service, so the server can tell them apart', async () => {
+      const service = await start(envFor(), output)
+
+      try {
+        // The literal on purpose: the exported constant is what the connections are named by, and a test that read it would agree with
+        // any value of it.
+        const { rows } = await sql<{ connections: string }>`
+          select count(*)::text as connections from pg_stat_activity where application_name = 'qpanel-public-authorization'
+        `.execute(db)
+
+        expect(Number(rows[0]?.connections)).toBeGreaterThan(0)
+      } finally {
+        await service.stop()
+      }
     })
 
     it('listens on the port and the address it is configured with, and on no other', async () => {

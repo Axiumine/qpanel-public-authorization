@@ -1,6 +1,11 @@
 import Keygrip from 'keygrip'
 
-import { KEYGRIP_ALGORITHM } from '../../src/app.mts'
+/**
+ * The algorithm koa-utils' `verifySignedRefreshToken` and the other services sign and verify with. The literal on purpose, not
+ * `KEYGRIP_ALGORITHM` of the app: a test that read that constant would agree with any value of it (Keygrip turns an empty
+ * algorithm into sha1), and a service that signed with another algorithm than its siblings would log nobody in.
+ */
+const SIBLING_KEYGRIP_ALGORITHM = 'sha512'
 
 export interface SetCookie {
   readonly name: string
@@ -32,7 +37,7 @@ export function verifiedRefreshToken(cookies: readonly SetCookie[], keygripKeys:
   const signature = cookies.find((cookie) => cookie.name === 'refresh_token.sig')
   if (token === undefined || signature === undefined) return undefined
 
-  return new Keygrip([...keygripKeys], KEYGRIP_ALGORITHM).index(`refresh_token=${token.value}`, signature.value) === -1
+  return new Keygrip([...keygripKeys], SIBLING_KEYGRIP_ALGORITHM).index(`refresh_token=${token.value}`, signature.value) === -1
     ? undefined
     : token.value
 }

@@ -38,7 +38,8 @@ describe('normalizeIp', () => {
     ['text', 'unknown'],
     ['a port', '10.0.0.1:443'],
     ['a mapped prefix on something that is not IPv4', '::ffff:nonsense'],
-    ['an IPv4 address with a missing octet', '10.0.0']
+    ['an IPv4 address with a missing octet', '10.0.0'],
+    ['an IPv4 address after seven characters that are not the mapped prefix', 'garbage10.0.0.1']
   ])('answers null for %s', (_label, raw) => {
     expect(normalizeIp(raw)).toBeNull()
   })
