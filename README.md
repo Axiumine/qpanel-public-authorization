@@ -19,6 +19,7 @@ are off when `NODE_ENV=production`.
 |---|---|---|
 | `setupStatus { adminExists }` | yes | whether the singleton `admin` row exists: the SPA shows the setup form until it does |
 | `setupAdmin(email, password, setupToken) { accessToken }` | yes | first-run setup: creates the one admin and logs it in. See below |
+| `loginAdmin(email, password, rememberMe) { accessToken }` | yes | logs the admin in. See below |
 
 ## First run: the setup token and `setupAdmin`
 
@@ -46,6 +47,23 @@ characters, at most 72 bytes of UTF-8 (bcrypt reads no further), at least three 
 letters, digits, anything else), and it must not contain the name part of the email address (when that has four or more
 characters). The email is stored trimmed and lower-case.
 
+## Login
+
+`loginAdmin(email, password, rememberMe = false)`:
+
+1. **Rate limits**, counted before the password is looked at (a refused caller costs two Redis increments and no bcrypt): 20 attempts
+   per client address in 15 minutes (`loginIp`) and 50 per email in an hour (`loginEmail`, the address trimmed and lower-cased; high
+   on purpose, so a stranger who knows the admin's email cannot lock it out). Successes count too. Over a limit: `429`, no audit event.
+2. **One bcrypt comparison, always.** The email is looked up (only if it is an address at all) and the password is compared against the
+   admin's hash, or against the hasher's `dummyHash` (a real hash of 32 random bytes nobody kept, made at boot with the same cost as every other hash) when the email is not the admin's, so an
+   unknown email takes as long as a wrong password.
+3. **One answer for every failure**: `401` with "Invalid email or password.", never saying whether the email exists. It is audited as
+   `login_failed`.
+4. On success the audit event `login_succeeded` is written first, then the session is opened (below). A failing audit write stops the
+   login: no audit row, no session.
+
+`rememberMe: true` (the boolean, nothing else) makes the session last 30 days instead of 1, counted from this login and never extended.
+
 ## The session a setup or a login opens
 
 The payload is `{ accessToken }`, a bare uuid: the SPA keeps it in memory and sends `Authorization: Bearer access:<accessToken>`. The
@@ -60,8 +78,10 @@ The service appends to `audit_event`: it can insert and read, never update or de
 | Action | When | `entity_type` / `entity_id` | `detail` |
 |---|---|---|---|
 | `admin_setup` | `setupAdmin` created the admin | `admin` / `1` | none |
+| `login_succeeded` | `loginAdmin` opened a session | `admin` / `1` | `{ "rememberMe": boolean }` |
+| `login_failed` | `loginAdmin` refused the credentials | `admin` / `1` for a wrong password, none for an unknown email | `{ "reason": "wrong_password", "email": "<the admin's email>" }` or `{ "reason": "unknown_email" }`: the email typed is stored only when it is the admin's |
 
-Every row carries the caller's address (`ip`) and `User-Agent` (cut at 512 characters). No row ever holds a password, a token or a hash.
+Every row carries the caller's address (`ip`) and `User-Agent` (cut at 512 characters). No row ever holds a password, a token or a hash. A request the rate limit refuses writes nothing: the append-only table must not be the cheapest way to fill the disk.
 
 ## Errors
 

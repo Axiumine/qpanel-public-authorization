@@ -33,3 +33,23 @@ describe('the password hasher', () => {
     expect(await createPasswordHasher(6).verify('a password', stored)).toBe(true)
   })
 })
+
+describe('the dummy hash', () => {
+  it('is a real hash of the cost of every other one: 14 rounds by default, so an unknown email takes as long as a wrong password', async () => {
+    expect(await createPasswordHasher().dummyHash).toMatch(/^\$2[aby]\$14\$[./A-Za-z0-9]{53}$/)
+  })
+
+  it('has the cost it was made with', async () => {
+    expect(await createPasswordHasher(4).dummyHash).toMatch(/^\$2[aby]\$04\$/)
+  })
+
+  it('is made once per hasher and differs between hashers, and nothing verifies against it', async () => {
+    const hasher = createPasswordHasher(4)
+    const other = createPasswordHasher(4)
+
+    expect(await hasher.dummyHash).toBe(await hasher.dummyHash)
+    expect(await hasher.dummyHash).not.toBe(await other.dummyHash)
+    expect(await hasher.verify('', await hasher.dummyHash)).toBe(false)
+    expect(await hasher.verify('password', await hasher.dummyHash)).toBe(false)
+  })
+})

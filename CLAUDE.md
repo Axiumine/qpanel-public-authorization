@@ -63,6 +63,10 @@ It must match the other three services; `TODO(common)`: export it from `qpanel-c
 
 ## Traps
 
+- **`resolutions` pins `@graphql-tools/utils` to ^12.1.0**: `@apollo/server` 5.5.2 allows only `>=12.0.0 <12.0.2`, and 12.0.1 carries a HIGH
+  advisory (CVE-2026-114604, trivy blocks the push). The Apollo suite passes on 12.1.0. Drop the pin once Apollo's range moves.
+- **Password hashes**: `createPasswordHasher()` makes the bcrypt hasher (14 rounds, `dummyHash` for the unknown-email comparison, made
+  per process: no bcrypt hash is written in the source, which semgrep's secrets pack would flag). Tests build 4-round hashers.
 - **Errors**: use the `throw*` helpers of `@axiumine/koa-utils` (`graphQL/throw/*`) inside a resolver written with `resolver()`
   (`src/lib/graphql/resolver.mts`). A `GraphQLError` passes through; anything else is logged and becomes a plain 500.
 - **Apollo status**: a resolver error whose field is non-null leaves no data, and Apollo then uses `extensions.http.status` of the error.

@@ -129,6 +129,24 @@ describe('start', () => {
       await expect(service.stop()).resolves.toBeUndefined()
     })
 
+    it('listens on the port and the address it is configured with, and on no other', async () => {
+      const probe: Server = createNetServer()
+      await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve))
+      const { port } = probe.address() as { port: number }
+      await new Promise((resolve) => probe.close(resolve))
+
+      const service = await start(envFor({ PORT: String(port) }), output)
+
+      try {
+        expect(service.port).toBe(port)
+        expect((await fetch(`http://127.0.0.1:${String(port)}/health`)).status).toBe(200)
+        // Bound to the loopback IPv4 address only: the IPv6 loopback does not reach it.
+        await expect(fetch(`http://[::1]:${String(port)}/health`)).rejects.toThrow()
+      } finally {
+        await service.stop()
+      }
+    })
+
     it('prints the setup token once, after the service is up, while there is no admin', async () => {
       const service = await start(envFor(), output)
 

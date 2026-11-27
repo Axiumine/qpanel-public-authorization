@@ -16,7 +16,8 @@ export interface ClientInfo {
  * and anything that is not an address is `null`.
  */
 export function normalizeIp(raw: string): string | null {
-  const unzoned = raw.replace(/%.*$/s, '')
+  const zone = raw.indexOf('%')
+  const unzoned = zone === -1 ? raw : raw.slice(0, zone)
   const address = unzoned.toLowerCase().startsWith('::ffff:') && isIP(unzoned.slice(7)) === 4 ? unzoned.slice(7) : unzoned
 
   return isIP(address) === 0 ? null : address
