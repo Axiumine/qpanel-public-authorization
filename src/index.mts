@@ -1,10 +1,19 @@
+import * as Sentry from '@sentry/node'
+
 import { loadServiceEnv } from './env.mts'
-import { describeError } from './lib/log.mts'
+import { logError } from './lib/log.mts'
+import { exitAfterFlush, startSentry } from './lib/observability.mts'
 import { start } from './start.mts'
 
-// The process wiring, and nothing else: it loads the env files, starts the service and stops it on a signal. Everything it
-// decides lives in start.mts, which is tested; this file is exempt from coverage and from mutation (coverage-exempt.txt).
+// The process wiring, and nothing else: it loads the env files, starts Sentry and the service, and stops it on a signal.
+// Everything it decides lives in start.mts and lib/, which are tested; this file is exempt from coverage and from mutation
+// (coverage-exempt.txt).
 loadServiceEnv(process.cwd())
+// Right after the env files, where `DSN` may come from, and before anything that can fail on its own.
+startSentry(process.env, Sentry)
+
+const exit = (code: number): Promise<void> =>
+  exitAfterFlush(code, { flush: Sentry.flush, exit: (status) => process.exit(status) })
 
 try {
   const service = await start(process.env, { print: (text) => process.stdout.write(text) })
@@ -12,10 +21,10 @@ try {
   const shutdown = (signal: string): void => {
     console.info(`${signal} received, shutting down.`)
     service.stop().then(
-      () => process.exit(0),
+      () => exit(0),
       (error: unknown) => {
-        console.error(`Shutdown failed: ${describeError(error)}`)
-        process.exit(1)
+        logError('Shutdown failed', error)
+        return exit(1)
       }
     )
   }
@@ -26,6 +35,6 @@ try {
     shutdown('SIGINT')
   })
 } catch (error) {
-  console.error(`The service could not start: ${describeError(error)}`)
-  process.exit(1)
+  logError('The service could not start', error)
+  await exit(1)
 }

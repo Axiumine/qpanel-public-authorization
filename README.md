@@ -113,6 +113,15 @@ and nothing of what the error said (a malformed body is `400 Bad Request`, a bod
 A failure inside a resolver is logged (one line, the error's name and message) and the client gets a plain `500 Internal Server
 Error`: never a driver's message, which names hosts and constraints.
 
+### Error reporting
+
+With a `DSN`, every failure the service logs (a masked `500`, a failed boot, shutdown or cleanup, a PostgreSQL pool error) and every
+exception nothing caught is also sent to Sentry. A refusal (a `4xx`) is never sent. The options and the scrubber are qpanel-common's
+(`observability/sentry`): the service adds no tag, extra or request data, and tokens and connection credentials are removed from what an
+error says. koa-utils' Redis client reports its own connection errors through the same SDK. `NODE_ENV` is the Sentry environment. An
+unhandled rejection still ends the process (the SDK prints it, sends it and exits 1). A process about to exit waits at most 2 s for the
+events still held. Without a `DSN`, Sentry is not started and nothing is sent.
+
 ## Environment
 
 The service reads its configuration from the process environment. For local runs it also loads the workspace's shared env file and the
@@ -130,6 +139,7 @@ repo's own `.env`, found by walking up from the working directory, and never ove
 | `REDIS_USERNAME`, `REDIS_PASSWORD` | yes | the environment's ACL user (`qpanel_dev`, `qpanel_staging`, `qpanel_prod`) |
 | `REDIS_KEY` | yes | the key prefix, the user plus a colon (`qpanel_dev:`) |
 | `KEYGRIP_KEK` | yes | base64 of the 32-byte key that wraps the cookie-signing keys in Redis |
+| `DSN` | no | the Sentry DSN (see "Error reporting"); empty or absent, Sentry is not started |
 
 A missing or malformed variable stops the boot with a message that names it and never quotes a value.
 
