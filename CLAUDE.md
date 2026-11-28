@@ -58,8 +58,9 @@ test config needs the same alias.
 (`test/support/db.mts`): a PostgreSQL advisory lock for the whole test, the table emptied before and after. The `audit_event` table is
 append-only for the app role, so a test never cleans it: it finds its own rows by a unique `User-Agent` it sends.
 
-⚠️ **Keygrip algorithm.** The Koa app signs and verifies cookies with `new Keygrip(keys, 'sha512')` (`KEYGRIP_ALGORITHM` in `src/app.mts`).
-It must match the other three services; `TODO(common)`: export it from `qpanel-common/session/keygrip`.
+⚠️ **Keygrip algorithm.** The Koa app signs and verifies cookies with `new Keygrip(keys, KEYGRIP_ALGORITHM)`, the constant of
+`@thedoctorweb_agency/qpanel-common/session/keygrip` (`'sha512'`), so the four services cannot disagree. Never spell the algorithm here.
+`test/support/cookies.mts` keeps the literal on purpose: it is the independent check that the cookie verifies the way the siblings do.
 
 ## Traps
 

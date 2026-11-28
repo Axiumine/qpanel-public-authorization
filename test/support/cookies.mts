@@ -2,7 +2,7 @@ import Keygrip from 'keygrip'
 
 /**
  * The algorithm koa-utils' `verifySignedRefreshToken` and the other services sign and verify with. The literal on purpose, not
- * `KEYGRIP_ALGORITHM` of the app: a test that read that constant would agree with any value of it (Keygrip turns an empty
+ * `KEYGRIP_ALGORITHM` of qpanel-common: a test that read that constant would agree with any value of it (Keygrip turns an empty
  * algorithm into sha1), and a service that signed with another algorithm than its siblings would log nobody in.
  */
 const SIBLING_KEYGRIP_ALGORITHM = 'sha512'

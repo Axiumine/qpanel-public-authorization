@@ -1,4 +1,4 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -28,12 +28,12 @@ describe('createAdmin', () => {
       client: { ip: '10.1.2.3', userAgent }
     })
 
-    expect(adminId).toBe('1')
+    expect(adminId).toBe(ADMIN_ID)
     expect(await db.selectFrom('admin').select(['id', 'email', 'passwordHash']).execute()).toEqual([
-      { id: 1, email: 'owner@example.com', passwordHash: 'a-hash' }
+      { id: Number(ADMIN_ID), email: 'owner@example.com', passwordHash: 'a-hash' }
     ])
     expect(await auditEventsFor(db, userAgent)).toEqual([
-      { action: 'admin_setup', entityType: 'admin', entityId: '1', ip: '10.1.2.3', userAgent, detail: {} }
+      { action: 'admin_setup', entityType: 'admin', entityId: ADMIN_ID, ip: '10.1.2.3', userAgent, detail: {} }
     ])
   })
 

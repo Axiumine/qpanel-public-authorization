@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
 import { readAccessSession, readSessionHash } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
@@ -67,7 +67,6 @@ describe('loginAdmin with the right credentials', () => {
     expect(response.status).toBe(200)
     expect(response.body.errors).toBeUndefined()
     const { accessToken } = response.body.data.loginAdmin as { accessToken: string }
-    expect(await readAccessSession(run.cluster, deps.keys, `access:${accessToken}`)).toEqual({ adminId: '1', email: adminEmail })
 
     const cookies = parseSetCookies(response.headers)
     expect(cookies.map((cookie) => cookie.name).sort()).toEqual(['refresh_token', 'refresh_token.sig'])
@@ -78,16 +77,23 @@ describe('loginAdmin with the right credentials', () => {
     }
     const refreshToken = verifiedRefreshToken(cookies, deps.keygripKeys)
     expect(refreshToken).toMatch(/^[0-9a-f-]{36}$/)
-    expect(await readSessionHash(run.cluster, deps.keys, `refresh:${refreshToken}`)).toMatchObject({
-      adminId: '1',
-      sessionCapDays: '1'
+    const refreshHash = await readSessionHash(run.cluster, deps.keys, `refresh:${refreshToken}`)
+    expect(refreshHash).toMatchObject({ adminId: ADMIN_ID, sessionCapDays: '1' })
+
+    // The access session: readable under the prefixed token, for the admin, with the email and the refresh session's family.
+    const familyId = refreshHash['familyId']
+    expect(familyId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(await readAccessSession(run.cluster, deps.keys, `access:${accessToken}`)).toEqual({
+      adminId: ADMIN_ID,
+      email: adminEmail,
+      familyId
     })
 
     expect(await auditEventsFor(db, client.userAgent)).toEqual([
       {
         action: 'login_succeeded',
         entityType: 'admin',
-        entityId: '1',
+        entityId: ADMIN_ID,
         ip: client.ip,
         userAgent: client.userAgent,
         detail: { rememberMe: false }
@@ -132,7 +138,7 @@ describe('loginAdmin with the right credentials', () => {
 
     expect(tokens[0]).not.toBe(tokens[1])
     for (const token of tokens)
-      expect(await readAccessSession(run.cluster, deps.keys, `access:${token}`)).toMatchObject({ adminId: '1' })
+      expect(await readAccessSession(run.cluster, deps.keys, `access:${token}`)).toMatchObject({ adminId: ADMIN_ID })
   })
 })
 
@@ -150,7 +156,7 @@ describe('loginAdmin with credentials that are wrong', () => {
       {
         action: 'login_failed',
         entityType: 'admin',
-        entityId: '1',
+        entityId: ADMIN_ID,
         ip: client.ip,
         userAgent: client.userAgent,
         detail: { reason: 'wrong_password', email: adminEmail }

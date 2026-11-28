@@ -1,4 +1,4 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { checkSetupToken, issueSetupToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
 import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
 import { readAccessSession, readSessionHash } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
@@ -61,13 +61,10 @@ describe('setupAdmin with the right token', () => {
     // The admin row: the normalized email and a bcrypt hash, never the password.
     const admins = await db.selectFrom('admin').select(['id', 'email', 'passwordHash']).execute()
     expect(admins).toHaveLength(1)
-    expect(admins[0]).toMatchObject({ id: 1, email: EMAIL })
+    expect(admins[0]).toMatchObject({ id: Number(ADMIN_ID), email: EMAIL })
     expect(admins[0]?.passwordHash).toMatch(/^\$2[aby]\$04\$/)
     expect(admins[0]?.passwordHash).not.toContain(PASSWORD)
     expect(await deps.passwords.verify(PASSWORD, admins[0]?.passwordHash ?? '')).toBe(true)
-
-    // The access session: readable under the prefixed token, for the admin, carrying the email.
-    expect(await readAccessSession(run.cluster, deps.keys, `access:${accessToken}`)).toEqual({ adminId: '1', email: EMAIL })
 
     // The refresh cookie: signed, httpOnly, SameSite=Strict, not Secure (nginx adds it), and a 1-day session behind it.
     const cookies = parseSetCookies(response.headers)
@@ -79,9 +76,16 @@ describe('setupAdmin with the right token', () => {
     }
     const refreshToken = verifiedRefreshToken(cookies, deps.keygripKeys)
     expect(refreshToken).toMatch(/^[0-9a-f-]{36}$/)
-    expect(await readSessionHash(run.cluster, deps.keys, `refresh:${refreshToken}`)).toMatchObject({
-      adminId: '1',
-      sessionCapDays: '1'
+    const refreshHash = await readSessionHash(run.cluster, deps.keys, `refresh:${refreshToken}`)
+    expect(refreshHash).toMatchObject({ adminId: ADMIN_ID, sessionCapDays: '1' })
+
+    // The access session: readable under the prefixed token, for the admin, with the email and the refresh session's family.
+    const familyId = refreshHash['familyId']
+    expect(familyId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(await readAccessSession(run.cluster, deps.keys, `access:${accessToken}`)).toEqual({
+      adminId: ADMIN_ID,
+      email: EMAIL,
+      familyId
     })
     expect(JSON.stringify(response.body)).not.toContain(String(refreshToken))
 
@@ -92,7 +96,7 @@ describe('setupAdmin with the right token', () => {
     // One audit event, with the caller and nothing secret.
     const events = await auditEventsFor(db, client.userAgent)
     expect(events).toEqual([
-      { action: 'admin_setup', entityType: 'admin', entityId: '1', ip: client.ip, userAgent: client.userAgent, detail: {} }
+      { action: 'admin_setup', entityType: 'admin', entityId: ADMIN_ID, ip: client.ip, userAgent: client.userAgent, detail: {} }
     ])
   })
 

@@ -4,6 +4,7 @@ import { ApolloServer } from '@apollo/server'
 import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHttpServer'
 import { koaMiddleware } from '@as-integrations/koa'
 import { createKoaErrorHandler } from '@axiumine/koa-utils/koa/createKoaErrorHandler'
+import { KEYGRIP_ALGORITHM } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
 import Keygrip from 'keygrip'
 import Koa from 'koa'
 import bodyParser from 'koa-bodyparser'
@@ -17,13 +18,6 @@ import { logError } from './lib/log.mts'
 
 /** Where the GraphQL endpoint is mounted. nginx maps its public path to this one (Phase 11). */
 export const ENDPOINT = '/public-authorization'
-
-/**
- * The algorithm the refresh cookie is signed with. ⚠️ Every service that signs or verifies the cookie must use the same one
- * (the other three read it with `verifySignedRefreshToken` over a `Keygrip` built the same way), or no cookie verifies.
- */
-// TODO(common): export it from qpanel-common/session/keygrip, so the four services cannot disagree.
-export const KEYGRIP_ALGORITHM = 'sha512'
 
 /** The largest request body: a GraphQL request of this service is a few hundred bytes. */
 const BODY_LIMIT = '100kb'

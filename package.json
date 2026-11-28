@@ -42,7 +42,7 @@
     "@as-integrations/koa": "^3.0.0",
     "@axiumine/koa-utils": "^9.3.0",
     "@node-rs/bcrypt": "^1.10.7",
-    "@thedoctorweb_agency/qpanel-common": "^0.1.0",
+    "@thedoctorweb_agency/qpanel-common": "^0.2.0",
     "graphql": "^16.14.2",
     "keygrip": "^1.1.0",
     "koa": "^3.2.1",
