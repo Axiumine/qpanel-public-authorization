@@ -1,7 +1,7 @@
 # qpanel-public-authorization
 
 qPanel's front door: the GraphQL service (Koa 3 + Apollo Server 5, port **4141**, endpoint `/public-authorization`) that serves what
-needs no session: whether the instance has an admin yet, the first-run setup, and login. Not published, not imported by anyone.
+needs no session: whether the instance has an admin yet, the first-run setup, login, and the confirmation of an email change. Not published, not imported by anyone.
 It is the template the other three services (4142, 4143, 4144) copy, so its layout is the conventional one.
 
 **Read the parent first**: `../../CLAUDE.md` (workspace rules: stack, git flow, secrets, registry, CI, auth model). This file holds only
@@ -62,6 +62,13 @@ append-only for the app role, so a test never cleans it: it finds its own rows b
 `@thedoctorweb_agency/qpanel-common/session/keygrip` (`'sha512'`), so the four services cannot disagree. Never spell the algorithm here.
 `test/support/cookies.mts` keeps the literal on purpose: it is the independent check that the cookie verifies the way the siblings do.
 
+⚠️ **`confirmEmailChange` consumes its token last.** The order is the rate limit, the lookup (`readEmailChangeToken` does not consume),
+the row plus its `email_changed` audit event in one transaction (`changeAdminEmail`), `revokeAllSessions`, and only then
+`deleteEmailChangeToken`: a failure after the row changed leaves the link valid, so a second click finishes the change. Do not move the
+delete up. Every refusal (unknown, used, expired, empty, a stored address outside `normalizeEmail`'s form, no admin row) is the one
+`400` "This link is invalid or has expired."; never say which. A stored address that `normalizeEmail` would change is refused on
+purpose: written to `admin.email` it could never match a login, and the only admin would be locked out.
+
 ## Traps
 
 - **`resolutions` pins `@graphql-tools/utils` to ^12.1.0**: `@apollo/server` 5.5.2 allows only `>=12.0.0 <12.0.2`, and 12.0.1 carries a HIGH
@@ -81,6 +88,15 @@ append-only for the app role, so a test never cleans it: it finds its own rows b
 - **The Qodana gate needs `QODANA_TOKEN` in this repo's `.env`** (see `env.example`). Without it `pre-commit` and `pre-push` block;
   `SKIP_QODANA=1` skips that gate only, and says so. Never read or print `.env`.
 - **semgrep is native, trivy needs a writable cache**: if `~/.cache/trivy/db` is owned by root, run it with `TRIVY_CACHE_DIR` elsewhere.
+
+## TODO(common)
+
+Marked `// TODO(common):` in the source; each is a candidate for qpanel-common 0.3.0.
+
+- **`LOCAL_RATE_LIMITS.emailConfirm`** (`src/lib/auth/rateLimits.mts`): `{ bucket: 'email-confirm', limit: 20, windowSeconds: 3600 }`, next to
+  `RATE_LIMITS.emailChange`. `test/unit/rateLimits.test.mts` pins it and checks that no bucket is a prefix of another.
+- **`src/lib/auth/credentials.mts`** (`normalizeEmail`, `checkPassword`): the resource service copies it verbatim; it belongs in
+  qpanel-common (browser-safe), since the SPA checks the same policy.
 
 ## Version control
 

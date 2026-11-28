@@ -5,9 +5,10 @@ import type { ClientInfo } from '../http/client.mts'
 
 /**
  * What this service writes to `audit_event.action` (free text in the database; docs/data-model.md lists every action).
- * `admin_setup`: the first-run setup created the admin. `login_succeeded` and `login_failed`: a login attempt.
+ * `admin_setup`: the first-run setup created the admin. `login_succeeded` and `login_failed`: a login attempt. `email_changed`: a
+ * pending email change was confirmed (`detail` holds the old and the new address).
  */
-export type AuditAction = 'admin_setup' | 'login_succeeded' | 'login_failed'
+export type AuditAction = 'admin_setup' | 'login_succeeded' | 'login_failed' | 'email_changed'
 
 export interface AuditEvent {
   readonly action: AuditAction

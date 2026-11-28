@@ -1,3 +1,5 @@
+// TODO(common): move to qpanel-common 0.3.0 (browser-safe: the SPA checks the same policy). The resource service keeps a verbatim copy.
+
 /** The longest email address there is (RFC 5321). */
 export const EMAIL_MAX_LENGTH = 254
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
 import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import { assertUnderRateLimit, RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
 import { readAccessSession, readSessionHash } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -282,6 +282,24 @@ describe('loginAdmin and its limits', () => {
     expect(
       (await login(newTestClient('login-limit-email-other'), { email: 'other@example.com', password: 'wrong' })).status
     ).toBe(401)
+  })
+
+  it('counts an email by its lower-case form: two addresses that only share an upper-case form do not share a counter', async () => {
+    // `ß` is `SS` in upper case, so folding to upper case would put these two addresses in one bucket; lower-casing keeps them apart.
+    const id = randomUUID()
+    const spent = `strasse-${id}@example.com`
+    for (let attempt = 0; attempt < RATE_LIMITS.loginEmail.limit; attempt++) {
+      await assertUnderRateLimit(run.cluster, deps.keys, RATE_LIMITS.loginEmail, spent)
+    }
+
+    const sameAddress = await login(newTestClient('login-limit-folded-same'), { email: spent.toUpperCase(), password: 'wrong' })
+    const otherAddress = await login(newTestClient('login-limit-folded-other'), {
+      email: `stra\u00dfe-${id}@example.com`,
+      password: 'wrong'
+    })
+
+    expect(sameAddress.status).toBe(429)
+    expect(otherAddress.status).toBe(401)
   })
 
   it('counts the attempts that succeed, too', async () => {

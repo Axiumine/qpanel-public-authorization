@@ -1,7 +1,7 @@
 # qpanel-public-authorization
 
 qPanel's front door: the one GraphQL service that needs no session. It tells the SPA whether the instance has an admin yet, runs
-the first-run setup, and logs the admin in. Koa 3 + Apollo Server 5, port **4141**, endpoint `POST /public-authorization`.
+the first-run setup, logs the admin in and confirms an email change. Koa 3 + Apollo Server 5, port **4141**, endpoint `POST /public-authorization`.
 Part of the [qPanel workspace](../../README.md); the architecture and the auth model are in its `docs/`.
 
 ## What it serves
@@ -20,6 +20,7 @@ are off when `NODE_ENV=production`.
 | `setupStatus { adminExists }` | yes | whether the singleton `admin` row exists: the SPA shows the setup form until it does |
 | `setupAdmin(email, password, setupToken) { accessToken }` | yes | first-run setup: creates the one admin and logs it in. See below |
 | `loginAdmin(email, password, rememberMe) { accessToken }` | yes | logs the admin in. See below |
+| `confirmEmailChange(token)` | yes | confirms a pending email change from the mailed link. See below |
 
 ## First run: the setup token and `setupAdmin`
 
@@ -71,6 +72,27 @@ refresh token is not in the payload: it is the `refresh_token` cookie (a bare uu
 Keygrip keys, `HttpOnly`, `SameSite=Strict`, `Path=/`; `Secure` is added by nginx. The session behind them is made by
 `qpanel-common` (`createSession`): an access token of 30 to 90 minutes, a refresh session capped at 1 day, never extended.
 
+## Confirming an email change
+
+`confirmEmailChange(token): Boolean!` finishes what the resource service's `requestEmailChange` started (ADR-009): that one checked the
+admin's password, stored the new address in Redis under the SHA-256 of a random token for 24 hours, and mailed the link to the new
+address. The token is the only credential here, so the operation is public. In this order:
+
+1. **Rate limit**, counted first: 20 attempts per client address in an hour (`LOCAL_RATE_LIMITS.emailConfirm`, bucket `email-confirm`).
+   Over it: `429`, nothing else is looked at, no audit event.
+2. **The token's lookup** (`readEmailChangeToken`, which does not consume it). An unknown, used, expired or empty token, and a stored
+   address that is not in the `admin` table's normal form (trimmed, lower-case, one `@`: a login by it would never match, and the
+   admin would be locked out), are one answer: `400`, "This link is invalid or has expired."
+3. **The row**: in one transaction the `admin` row is locked, its `email` becomes the new address and the `email_changed` audit event
+   is written, so the row and its trail commit together. No admin row: the same `400`, and the token stays.
+4. **Every session of the admin ends** (`revokeAllSessions`), the caller's included.
+5. **The token is deleted**, last, and the answer is `true`.
+
+⚠️ The token goes after the sessions, not before: a failure once the row has changed (a Redis timeout while the sessions end, a plain
+`500`) leaves the link valid, so opening it again finishes the job. The change is idempotent; the second run appends a second
+`email_changed` row. Any other email-change token still pending stays valid until its own 24 hours are up: they are not indexed, so
+they cannot be found to be deleted.
+
 ## Audit trail
 
 The service appends to `audit_event`: it can insert and read, never update or delete.
@@ -80,6 +102,7 @@ The service appends to `audit_event`: it can insert and read, never update or de
 | `admin_setup` | `setupAdmin` created the admin | `admin` / `1` | none |
 | `login_succeeded` | `loginAdmin` opened a session | `admin` / `1` | `{ "rememberMe": boolean }` |
 | `login_failed` | `loginAdmin` refused the credentials | `admin` / `1` for a wrong password, none for an unknown email | `{ "reason": "wrong_password", "email": "<the admin's email>" }` or `{ "reason": "unknown_email" }`: the email typed is stored only when it is the admin's |
+| `email_changed` | `confirmEmailChange` gave the admin row its new address | `admin` / `1` | `{ "oldEmail": "<the address replaced>", "newEmail": "<the new one>" }` |
 
 Every row carries the caller's address (`ip`) and `User-Agent` (cut at 512 characters). No row ever holds a password, a token or a hash. A request the rate limit refuses writes nothing: the append-only table must not be the cheapest way to fill the disk.
 
