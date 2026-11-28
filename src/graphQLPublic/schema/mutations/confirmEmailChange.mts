@@ -1,12 +1,12 @@
 import { throwErrorWrongUserInput } from '@axiumine/koa-utils/graphQL/throw/throwErrorWrongUserInput'
+import { normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
 import { ADMIN_ID } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { deleteEmailChangeToken, readEmailChangeToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
 import { revokeAllSessions } from '@thedoctorweb_agency/qpanel-common/session/revoke'
 import { GraphQLBoolean, GraphQLNonNull, GraphQLString } from 'graphql'
 
 import { changeAdminEmail } from '../../../lib/admin/changeAdminEmail.mts'
-import { normalizeEmail } from '../../../lib/auth/credentials.mts'
-import { LOCAL_RATE_LIMITS } from '../../../lib/auth/rateLimits.mts'
 import { enforceRateLimit } from '../../../lib/graphql/rateLimit.mts'
 import { resolver } from '../../../lib/graphql/resolver.mts'
 import { rateLimitIdentity } from '../../../lib/http/client.mts'
@@ -37,7 +37,7 @@ export const confirmEmailChange = {
     token: { type: new GraphQLNonNull(GraphQLString), description: 'The token of the link mailed to the new address.' }
   },
   resolve: resolver(async (args: ConfirmEmailChangeArgs, { deps, client }) => {
-    await enforceRateLimit(deps, LOCAL_RATE_LIMITS.emailConfirm, rateLimitIdentity(client))
+    await enforceRateLimit(deps, RATE_LIMITS.emailConfirm, rateLimitIdentity(client))
 
     const pending = await readEmailChangeToken(deps.redis, deps.keys, args.token)
     if (pending === null || normalizeEmail(pending) !== pending) return throwErrorWrongUserInput(INVALID_LINK_MESSAGE)

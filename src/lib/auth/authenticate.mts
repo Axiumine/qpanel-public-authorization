@@ -1,5 +1,6 @@
+import { normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
+
 import type { AppDeps } from '../../deps.mts'
-import { normalizeEmail } from './credentials.mts'
 
 export interface AuthenticatedAdmin {
   readonly id: string

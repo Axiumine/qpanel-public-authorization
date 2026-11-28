@@ -43,7 +43,7 @@ Then it hashes the password (bcrypt, 14 rounds), inserts the singleton row and t
 request that lost a race fails on the primary key and answers `409`), deletes the token, and logs the admin in: the payload carries the
 access token and the refresh token goes into the cookie, as for a login (ADR-008). A rejected attempt does not consume the token.
 
-**Password policy** (the admin's, chosen here and checked at setup; a later password change must apply the same): at least 12
+**Password policy** (the admin's, checked at setup by `checkPassword` of `@thedoctorweb_agency/qpanel-common/auth/credentials`, the one copy the resource service and the SPA share): at least 12
 characters, at most 72 bytes of UTF-8 (bcrypt reads no further), at least three of the four classes (lower-case letters, upper-case
 letters, digits, anything else), and it must not contain the name part of the email address (when that has four or more
 characters). The email is stored trimmed and lower-case.
@@ -78,7 +78,7 @@ Keygrip keys, `HttpOnly`, `SameSite=Strict`, `Path=/`; `Secure` is added by ngin
 admin's password, stored the new address in Redis under the SHA-256 of a random token for 24 hours, and mailed the link to the new
 address. The token is the only credential here, so the operation is public. In this order:
 
-1. **Rate limit**, counted first: 20 attempts per client address in an hour (`LOCAL_RATE_LIMITS.emailConfirm`, bucket `email-confirm`).
+1. **Rate limit**, counted first: 20 attempts per client address in an hour (`RATE_LIMITS.emailConfirm` of `qpanel-common`, bucket `email-confirm`).
    Over it: `429`, nothing else is looked at, no audit event.
 2. **The token's lookup** (`readEmailChangeToken`, which does not consume it). An unknown, used, expired or empty token, and a stored
    address that is not in the `admin` table's normal form (trimmed, lower-case, one `@`: a login by it would never match, and the

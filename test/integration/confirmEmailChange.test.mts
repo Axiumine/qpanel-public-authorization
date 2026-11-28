@@ -1,12 +1,12 @@
 import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
 import { createSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
 import { issueEmailChangeToken, readEmailChangeToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
 import { readAccessSession, readSessionHash } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AppDeps } from '../../src/deps.mts'
-import { LOCAL_RATE_LIMITS } from '../../src/lib/auth/rateLimits.mts'
 import type { RedisStore } from '../../src/redis.mts'
 import { auditEventsFor } from '../support/audit.mts'
 import { newTestClient, type TestClient } from '../support/client.mts'
@@ -217,7 +217,7 @@ describe('confirmEmailChange with a token that does not confirm', () => {
 describe('confirmEmailChange and its rate limit', () => {
   it('answers 429 after the twentieth attempt of one address in the window, and 400 before', async () => {
     const client = newTestClient('confirm-limit')
-    for (let attempt = 0; attempt < LOCAL_RATE_LIMITS.emailConfirm.limit; attempt++) {
+    for (let attempt = 0; attempt < RATE_LIMITS.emailConfirm.limit; attempt++) {
       expect((await confirm(client, 'never-issued')).status).toBe(400)
     }
 
@@ -232,7 +232,7 @@ describe('confirmEmailChange and its rate limit', () => {
   it('counts the attempt before it looks at the token: a right token over the limit is refused and stays pending', async () => {
     const client = newTestClient('confirm-limit-right')
     const token = await issueEmailChangeToken(run.cluster, deps.keys, NEW_EMAIL)
-    for (let attempt = 0; attempt < LOCAL_RATE_LIMITS.emailConfirm.limit; attempt++) await confirm(client, 'never-issued')
+    for (let attempt = 0; attempt < RATE_LIMITS.emailConfirm.limit; attempt++) await confirm(client, 'never-issued')
 
     const response = await confirm(client, token)
 
