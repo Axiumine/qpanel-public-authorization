@@ -1,14 +1,21 @@
+import { type ExecException, execFile } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { createServer as createHttpServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
 import { throwErrorWrongUserInput } from '@axiumine/koa-utils/graphQL/throw/throwErrorWrongUserInput'
 import * as Sentry from '@sentry/node'
 import { scrubSentryEvent } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createServer } from '../../src/app.mts'
 import type { AppDeps } from '../../src/deps.mts'
 import type { GraphQLContext } from '../../src/graphQLPublic/context.mts'
 import { resolver } from '../../src/lib/graphql/resolver.mts'
-import { logError } from '../../src/lib/log.mts'
-import { exitAfterFlush, FLUSH_TIMEOUT_MS, type SentryApi, startSentry } from '../../src/lib/observability.mts'
+import { logError, logUncaught } from '../../src/lib/log.mts'
+import { exitAfterFlush, FLUSH_TIMEOUT_MS, type SentryApi, startSentry, watchUncaught } from '../../src/lib/observability.mts'
 
 const DSN = 'https://public@127.0.0.1:9/1'
 
@@ -35,13 +42,13 @@ describe('startSentry', () => {
     expect(sentry.onUnhandledRejectionIntegration).not.toHaveBeenCalled()
   })
 
-  it('initialises the SDK with the shared options of the DSN and the environment, and rejections that still end the process', () => {
+  it('initialises the SDK with the shared options of the DSN and the environment, and a silent rejection handler', () => {
     const sentry = fakeSentry()
 
     startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
 
     expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({ maxIncomingRequestBodySize: 'none' })
-    expect(sentry.onUnhandledRejectionIntegration).toHaveBeenCalledExactlyOnceWith({ mode: 'strict' })
+    expect(sentry.onUnhandledRejectionIntegration).toHaveBeenCalledExactlyOnceWith({ mode: 'none' })
     expect(sentry.init).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         dsn: DSN,
@@ -91,6 +98,115 @@ describe('exitAfterFlush', () => {
   })
 })
 
+describe('logUncaught', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it.each<[string, unknown, string]>([
+    ['a code', Object.assign(new RangeError('made-up text'), { code: 'ERR_MADE_UP' }), 'RangeError (ERR_MADE_UP)'],
+    ['no code', new RangeError('made-up text', { cause: new Error('the cause') }), 'RangeError'],
+    ['a code that is not text', Object.assign(new RangeError('made-up text'), { code: 7 }), 'RangeError'],
+    ['no Error at all', 'made-up text', 'a value that is not an Error was thrown']
+  ])('writes the name and the code alone of an error with %s', (_label, error, said) => {
+    const written = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    logUncaught(error)
+
+    expect(written.mock.calls).toEqual([[`Uncaught error: ${said}`]])
+  })
+})
+
+describe('watchUncaught', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it.each(['unhandledRejection', 'uncaughtException'])('logs, flushes and exits 1 on %s', async (event) => {
+    const done: string[] = []
+    vi.spyOn(console, 'error').mockImplementation((line: string) => {
+      done.push(line)
+    })
+    const emitter = new EventEmitter()
+
+    watchUncaught(emitter, {
+      flush: (timeout) => {
+        done.push(`flush ${String(timeout)}`)
+
+        return Promise.resolve(true)
+      },
+      exit: (code) => {
+        done.push(`exit ${String(code)}`)
+      }
+    })
+    emitter.emit(event, new Error('boom'), 'the second argument Node adds')
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(done).toEqual(['Uncaught error: Error', 'flush 2000', 'exit 1'])
+  })
+})
+
+// A process of its own, wired as src/index.mts is (test/support/crashChild.mts), so that what answers is Node, the service and the
+// SDK's own handlers together. Its events go to a collector on the loopback.
+describe('an error nothing caught, in a process of its own', () => {
+  const CHILD = fileURLToPath(new URL('../support/crashChild.mts', import.meta.url))
+  const received: string[] = []
+  const collector = createHttpServer((request, response) => {
+    let body = ''
+
+    request
+      .setEncoding('utf8')
+      .on('data', (chunk: string) => {
+        body += chunk
+      })
+      .on('end', () => {
+        received.push(body)
+        response.end('{}')
+      })
+  })
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => collector.listen(0, '127.0.0.1', resolve))
+  })
+
+  afterAll(() => {
+    collector.close()
+  })
+
+  /** Runs the child, which must end badly, and answers how. */
+  const run = (failure: string, env: NodeJS.ProcessEnv) =>
+    promisify(execFile)(process.execPath, ['--no-deprecation', CHILD, failure], { env, timeout: 20_000 }).then(
+      () => {
+        throw new Error('the child ended with exit 0')
+      },
+      (error: unknown) => {
+        const { code, stdout, stderr } = error as ExecException
+
+        return { code, stdout, stderr }
+      }
+    )
+
+  it.each([
+    ['rejection', 'without', 0],
+    ['exception', 'without', 0],
+    ['rejection', 'with', 1],
+    ['exception', 'with', 1]
+  ])('ends it with exit 1 and one line (%s, %s a DSN)', async (failure, dsn, events) => {
+    const { port } = collector.address() as AddressInfo
+
+    received.length = 0
+
+    const ended = await run(failure, {
+      NODE_ENV: 'test',
+      ...(dsn === 'with' ? { DSN: `http://public@127.0.0.1:${String(port)}/1` } : {})
+    })
+
+    expect(ended).toEqual({ code: 1, stdout: '', stderr: 'Uncaught error: TypeError (ERR_MADE_UP)\n' })
+    // The event left before the process did.
+    expect(received.join('\n').split('{"type":"event"')).toHaveLength(events + 1)
+  })
+})
+
 // The SDK itself, the real `beforeSend` and a transport that keeps the envelopes in memory: nothing leaves the process. The tests
 // of this block run in order: the SDK is started once and stays.
 describe('with the real SDK', () => {
@@ -128,7 +244,7 @@ describe('with the real SDK', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
   })
 
-  // The SDK's process listeners go with the tests that needed them: its rejection handler ends the process it runs in.
+  // The SDK's process listeners go with the tests that needed them.
   afterAll(async () => {
     await Sentry.close()
     for (const event of processEvents) {
@@ -170,6 +286,14 @@ describe('with the real SDK', () => {
     expect(sent).toContain('redis://[Filtered]@cache.test:6379 refused')
     expect(sent).not.toContain('fake-pw')
     expect(sent).not.toContain('0f8fad5b-d9cb-469f-a165-70867728950e')
+  })
+
+  it('sends an error nothing caught', async () => {
+    const earlier = (await sentEvents()).length
+
+    logUncaught(new Error('thrown where nothing waited'))
+
+    await expect(sentEvents()).resolves.toHaveLength(earlier + 1)
   })
 
   it('sends an error that reaches the Koa app only when its status is a server error', async () => {

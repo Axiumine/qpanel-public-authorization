@@ -115,12 +115,14 @@ Error`: never a driver's message, which names hosts and constraints.
 
 ### Error reporting
 
-With a `DSN`, every failure the service logs (a masked `500`, a failed boot, shutdown or cleanup, a PostgreSQL pool error) and every
-exception nothing caught is also sent to Sentry. A refusal (a `4xx`) is never sent. The options and the scrubber are qpanel-common's
+With a `DSN`, every failure the service logs (a masked `500`, a failed boot, shutdown or cleanup, a PostgreSQL pool error, an error
+nothing caught) is also sent to Sentry. A refusal (a `4xx`) is never sent. The options and the scrubber are qpanel-common's
 (`observability/sentry`): the service adds no tag, extra or request data, and tokens and connection credentials are removed from what an
-error says. koa-utils' Redis client reports its own connection errors through the same SDK. `NODE_ENV` is the Sentry environment. An
-unhandled rejection still ends the process (the SDK prints it, sends it and exits 1). A process about to exit waits at most 2 s for the
-events still held. Without a `DSN`, Sentry is not started and nothing is sent.
+error says. koa-utils' Redis client reports its own connection errors through the same SDK. `NODE_ENV` is the Sentry environment. A
+process about to exit waits at most 2 s for the events still held. Without a `DSN`, Sentry is not started and nothing is sent.
+
+An error nothing caught (a rejection or an exception) ends the process with exit 1, with a `DSN` or without: one line, `Uncaught error:`
+with its name and code, never its message or stack, then the flush. `watchUncaught` does it, and the SDK's own handlers print nothing.
 
 ## Environment
 
