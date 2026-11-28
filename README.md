@@ -151,9 +151,8 @@ close the PostgreSQL pool and Redis. The Keygrip key set is seeded and rotated w
 | Command | What |
 |---|---|
 | `yarn lint:check`, `yarn typecheck` | ESLint + Prettier, and `tsc` over `src/` and `test/` |
-| `yarn test:unit` | no datastore: always runs |
-| `yarn test`, `yarn test:cov` | plus the integration suite: the real server on an ephemeral port, the `qpanel_test` database as `qpanel_test_app`, the Redis cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:`. `test:cov` gates 100% on all four metrics |
-| `yarn test:mutation:ci` | Gate 6 of CI only: Stryker over the unit tests and the files that need no datastore (`stryker.ci.config.mjs`) |
+| `yarn test`, `yarn test:cov` | the unit tests (no datastore) and the integration suite: the real server on an ephemeral port, the `qpanel_test` database as `qpanel_test_app`, the Redis cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:`. `test:cov` gates 100% on all four metrics |
+| `yarn test:mutation` | Stryker over the unit and integration suites, break threshold 100 (`pre-push` and CI only) |
 | `yarn semgrep:ci` | the vendored packs and `semgrep/custom.yml`, over `src/` |
 | `yarn qodana` | the Qodana gate (needs `QODANA_TOKEN` in `.env`) |
 
@@ -162,16 +161,21 @@ Mutation testing (`yarn test:mutation`) is run by `pre-push` and CI, never by ha
 
 ## CI
 
-`.github/workflows/gates.yml` runs on the owner's self-hosted runners, with no secret, and runs semgrep, trivy, lint, typecheck,
-`yarn test:unit` and `yarn test:mutation:ci`. It does **not** run the integration suite, the 100% coverage gate or the full mutation
-run: those need PostgreSQL with qPanel's schema and a Redis cluster, and the job starts neither. The reason is the schema, not the
-datastores: `sql/bootstrap.sql` and the migrations are in `qpanel-db-setup`, a private repository that is not a package, and a
-runner cannot clone it (no token on GitHub, no npm token anywhere on GitHub). Docker containers for PostgreSQL 18.7 and a 3-master
-Redis 8.10.3 cluster would start from the steps of `qpanel-common`'s and `qpanel-db-setup`'s `gates.yml`; they are left out until the
-schema can reach the job. The pre-commit and pre-push hooks are the callers of those gates meanwhile.
+`.github/workflows/gates.yml` runs on the owner's self-hosted runners with no secret, and runs the same gates as the local hooks except
+Qodana (it needs a JetBrains Cloud token): semgrep, trivy, lint, typecheck, `yarn test:cov` (100% on four metrics, integration suite
+included) and `yarn test:mutation` (score 100). Nothing is weaker than its hook.
 
-To run everything in CI, the owner decides how the schema reaches a runner. The way that needs no secret on GitHub is a private npm
-package of `qpanel-db-setup` (its `sql/` and `migrations/` and the runner), published like `qpanel-common` (`yarn upload`, approved
-with 2FA), installed as a dev dependency of the four services: the read-only token on the runner host already reads that scope. The
-services' `gates.yml` would then start the two datastores, run `bootstrap.sql` and the migrations, and drop `test:unit` and
-`test:mutation:ci` from `package.json` so that `yarn test:cov` and `yarn test:mutation` run in full.
+The integration suite needs the real schema and a Redis cluster, so the job starts both, throwaway, for its own length:
+
+- **PostgreSQL 18.7** as a `services:` container (image pinned by digest). The schema is built from the private package
+  `@thedoctorweb_agency/qpanel-db-setup`, a devDependency of this service (`^0.1.0`; the runner host holds the read-only npm token for
+  the scope, and there is no token on GitHub): its `sql/bootstrap.sql` runs as the container's superuser with throwaway passwords, then
+  `yarn qpanel-db-setup migrate up --test` applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`
+  (`DATABASE_URL_TEST`). There is no hand copy of a table or a role in this repository. A new migration reaches CI after a release of
+  `qpanel-db-setup` and a range bump here (Dependabot ignores the package, as it ignores `qpanel-common`).
+- **Redis 8.10.3**, a three-master cluster of `docker run` containers (image pinned by digest, `--network host`), and the `qpanel_dev`
+  ACL user with the rules of `qpanel-db-setup`'s `redis/bootstrap-acl.sh`, so a multi-key command fails with `CROSSSLOT` in CI and not
+  in production. The steps are `qpanel-common`'s; keep them in step by hand. The cluster is removed in an `always()` step.
+
+Every password in the workflow is a throwaway one for datastores that live and die with the job. The pre-commit and pre-push hooks run
+the same gates locally against the real `qpanel_test` database and the LAN Redis cluster.

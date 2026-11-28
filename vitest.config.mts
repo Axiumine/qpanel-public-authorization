@@ -11,7 +11,7 @@ const resolve = { alias: [{ find: /^graphql$/, replacement: graphqlEntry }] }
 
 // Two projects, one aggregated coverage report that must reach 100% on all four metrics:
 //
-//   unit         pure parts and fakes: no datastore, no network. What CI can always run (`yarn test:unit`).
+//   unit         pure parts and fakes: no datastore, no network (`vitest run --project unit`).
 //   integration  the real server on an ephemeral port, over the real `qpanel_test` database (the app role) and the real Redis
 //                cluster (the `qpanel_dev` user, under `qpanel_dev:test:<run id>:`). Needs DATABASE_URL_TEST and the REDIS_*
 //                variables: test/support/env.mts reads them from the workspace's `.env.shared` and this repo's own env file.

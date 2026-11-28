@@ -75,10 +75,11 @@ purpose: written to `admin.email` it could never match a login, and the only adm
   advisory (CVE-2026-114604, trivy blocks the push). The Apollo suite passes on 12.1.0. Drop the pin once Apollo's range moves.
 - **Password hashes**: `createPasswordHasher()` makes the bcrypt hasher (14 rounds, `dummyHash` for the unknown-email comparison, made
   per process: no bcrypt hash is written in the source, which semgrep's secrets pack would flag). Tests build 4-round hashers.
-- **CI is hermetic** (README, "CI"): `gates.yml` runs `test:unit` and `test:mutation:ci` and starts no datastore, because the schema is in the
-  private `qpanel-db-setup`. `stryker.ci.config.mjs` takes the base config's `mutate` and leaves out, by name, the files only the integration suite
-  can kill; **a new file is mutated there by default**, so it fails in CI until a unit test kills its mutants or it is added to that list with
-  the reason. Never lower `thresholds.break` there.
+- **CI builds the real schema** (README, "CI"): `gates.yml` starts PostgreSQL 18.7 and a three-master Redis cluster, runs `sql/bootstrap.sql` of the
+  devDependency `@thedoctorweb_agency/qpanel-db-setup` with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`, and runs `yarn test:cov`
+  and `yarn test:mutation` in full, as the hooks do. There is no `test:unit`, no `test:mutation:ci` and no hand copy of the schema: never add one back.
+  A new migration reaches CI by a release of qpanel-db-setup and a range bump here (Dependabot ignores the package). `gates.yml` is not
+  byte-identical to the other packages' one; its Redis steps are qpanel-common's, so change them in step by hand.
 - **Errors**: use the `throw*` helpers of `@axiumine/koa-utils` (`graphQL/throw/*`) inside a resolver written with `resolver()`
   (`src/lib/graphql/resolver.mts`). A `GraphQLError` passes through; anything else is logged and becomes a plain 500.
 - **Apollo status**: a resolver error whose field is non-null leaves no data, and Apollo then uses `extensions.http.status` of the error.

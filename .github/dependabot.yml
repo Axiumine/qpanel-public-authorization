@@ -4,9 +4,9 @@
 # qPanel has no pull-request workflow: a Dependabot pull request is the one the owner sees, and
 # the owner approves it by hand. Six of the seven pre-push gates run on the pull request itself,
 # in .github/workflows/gates.yml: semgrep, trivy, lint:check, typecheck, the test suite and
-# mutation. The others do not run there: Qodana needs a JetBrains Cloud token this workspace keeps
-# out of CI, and where a package's integration suite needs PostgreSQL and the Redis cluster, CI runs
-# the hermetic `yarn test:unit` subset instead of the 100%-on-four-metrics coverage measurement.
+# mutation. The seventh does not run there: Qodana needs a JetBrains Cloud token this workspace keeps
+# out of CI. The coverage gate (100% on four metrics) and the full mutation run do run there, against a
+# throwaway PostgreSQL 18.7 built from qpanel-db-setup and a throwaway three-master Redis cluster.
 #
 # The procedure is therefore not optional: fetch the branch, check it out, `yarn install`, and
 # let pre-commit and pre-push run for real. Merge only after they pass. The hooks are the
@@ -15,8 +15,8 @@
 # ⚠️ Dependabot runs on GitHub's own infrastructure unless the organisation setting moves it to
 # the self-hosted runners. qPanel needs that setting: no npm token lives on GitHub, ever, so
 # Dependabot can only resolve what npmjs.org serves publicly, and
-# @thedoctorweb_agency/qpanel-common — a private package — is not one of those. It is `ignore`d
-# below for that reason, and for the one in the comment next to it.
+# @thedoctorweb_agency/qpanel-common and @thedoctorweb_agency/qpanel-db-setup — private packages — are
+# not among those. They are `ignore`d below for that reason, and for the one in the comment next to them.
 #
 # ⚠️ YAML forbids tabs.
 version: 2
@@ -49,6 +49,9 @@ updates:
       # publish, owner approval), then each consumer moves. A bot PR arriving out of that order
       # would land the range move before — or instead of — the release it belongs to.
       - dependency-name: '@thedoctorweb_agency/qpanel-common'
+      # The same for qpanel-db-setup, the package that builds `qpanel_test` in CI: a new migration reaches this repository's CI by a
+      # release of that package and a hand-driven range bump here, after its migration is applied to the servers.
+      - dependency-name: '@thedoctorweb_agency/qpanel-db-setup'
 
   - package-ecosystem: 'github-actions'
     directory: '/'
