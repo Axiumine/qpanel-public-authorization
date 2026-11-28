@@ -53,7 +53,10 @@ export async function createServer(deps: AppDeps): Promise<ServerHandles> {
     csrfPrevention: true,
     introspection: !deps.production,
     hideSchemaDetailsFromClientErrors: deps.production,
-    includeStacktraceInErrorResponses: false
+    includeStacktraceInErrorResponses: false,
+    // The process lifecycle is src/index.mts's: Apollo's own SIGINT/SIGTERM handlers would stop the server a second time behind
+    // its back (a stop that never answers, so the pool and Redis are never closed) and raise the signal again.
+    stopOnTerminationSignals: false
   })
   await apollo.start()
 
