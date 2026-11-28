@@ -118,10 +118,10 @@ Error`: never a driver's message, which names hosts and constraints.
 With a `DSN`, every failure the service logs (a masked `500`, a failed boot, shutdown or cleanup, a PostgreSQL pool error, an error
 nothing caught) is also sent to Sentry. A refusal (a `4xx`) is never sent. The options and the scrubber are qpanel-common's
 (`observability/sentry`), and `src/lib/observability.mts` takes the text out of every error event first: **no exception message,
-message, extra or breadcrumb leaves the service**, only the class of the error, the stack frames and the runtime. The service adds no
-tag, extra or request data. koa-utils' Redis client reports its own connection errors through the same SDK, so they lose their text
-too. `NODE_ENV` is the Sentry environment. A process about to exit waits at most 2 s for the events still held. Without a `DSN`,
-Sentry is not started and nothing is sent.
+message, extra, breadcrumb, request, user or transaction leaves the service**, only the class of the error, the stack frames and the
+runtime. The service adds no tag, extra or request data. koa-utils' Redis client reports its own connection errors through the same
+SDK, so they lose their text too. `NODE_ENV` is the Sentry environment. A process about to exit waits at most 2 s for the events
+still held. Without a `DSN`, Sentry is not started and nothing is sent.
 
 An error nothing caught (a rejection or an exception) ends the process with exit 1, with a `DSN` or without: one line, `Uncaught error:`
 with its name and code, never its message or stack, then the flush. `watchUncaught` does it, and the SDK's own handlers print nothing.
