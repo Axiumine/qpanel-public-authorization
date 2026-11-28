@@ -15,7 +15,15 @@ import type { AppDeps } from '../../src/deps.mts'
 import type { GraphQLContext } from '../../src/graphQLPublic/context.mts'
 import { resolver } from '../../src/lib/graphql/resolver.mts'
 import { logError, logUncaught } from '../../src/lib/log.mts'
-import { exitAfterFlush, FLUSH_TIMEOUT_MS, type SentryApi, startSentry, watchUncaught } from '../../src/lib/observability.mts'
+import {
+  exitAfterFlush,
+  FLUSH_TIMEOUT_MS,
+  type SentryApi,
+  startSentry,
+  watchUncaught,
+  WITHHELD,
+  withholdText
+} from '../../src/lib/observability.mts'
 
 const DSN = 'https://public@127.0.0.1:9/1'
 
@@ -27,6 +35,55 @@ function fakeSentry() {
     onUnhandledRejectionIntegration: vi.fn(() => ({ name: 'OnUnhandledRejection' }))
   }
 }
+
+/** An error event that says things in every place text can sit. */
+function talkativeEvent(): Sentry.ErrorEvent {
+  return {
+    type: undefined,
+    environment: 'staging',
+    message: 'Tr0ub4dor in a message',
+    logentry: { message: 'Tr0ub4dor in a log entry' },
+    extra: { __serialized__: { note: 'Tr0ub4dor in an object' } },
+    breadcrumbs: [{ message: 'Tr0ub4dor in a breadcrumb' }],
+    request: { url: 'https://host.test/x' },
+    user: { id: 'Tr0ub4dor' },
+    exception: {
+      values: [
+        { type: 'Error', value: 'Tr0ub4dor in the cause', stacktrace: { frames: [{ function: 'login', lineno: 3 }] } },
+        { type: 'TypeError', value: 'Tr0ub4dor in the error' }
+      ]
+    }
+  }
+}
+
+const SAID_NOTHING = {
+  type: undefined,
+  environment: 'staging',
+  exception: {
+    values: [
+      { type: 'Error', value: '[Filtered]', stacktrace: { frames: [{ function: 'login', lineno: 3 }] } },
+      { type: 'TypeError', value: '[Filtered]' }
+    ]
+  }
+}
+
+describe('withholdText', () => {
+  it('replaces every exception message and drops every other text, keeping the class and the frames', () => {
+    expect(WITHHELD).toBe('[Filtered]')
+    expect(withholdText(talkativeEvent())).toStrictEqual({
+      ...SAID_NOTHING,
+      request: { url: 'https://host.test/x' },
+      user: { id: 'Tr0ub4dor' }
+    })
+  })
+
+  it('adds no exception to an event without one, and leaves the event it was given alone', () => {
+    const event: Sentry.ErrorEvent = { type: undefined, message: 'text', level: 'error' }
+
+    expect(withholdText(event)).toStrictEqual({ type: undefined, level: 'error' })
+    expect(event.message).toBe('text')
+  })
+})
 
 describe('startSentry', () => {
   it.each([
@@ -54,12 +111,23 @@ describe('startSentry', () => {
         dsn: DSN,
         environment: 'staging',
         integrations: [{ name: 'Http' }, { name: 'OnUnhandledRejection' }],
-        beforeSend: scrubSentryEvent,
         beforeSendTransaction: scrubSentryEvent,
         enableLogs: false,
         enableMetrics: false
       })
     )
+  })
+})
+
+describe('what is sent', () => {
+  it('has its text withheld and is then scrubbed', () => {
+    const sentry = fakeSentry()
+
+    startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
+
+    const [[options]] = sentry.init.mock.calls as unknown as [[{ beforeSend: (event: Sentry.ErrorEvent) => unknown }]]
+
+    expect(options.beforeSend(talkativeEvent())).toStrictEqual(SAID_NOTHING)
   })
 })
 
@@ -202,8 +270,9 @@ describe('an error nothing caught, in a process of its own', () => {
     })
 
     expect(ended).toEqual({ code: 1, stdout: '', stderr: 'Uncaught error: TypeError (ERR_MADE_UP)\n' })
-    // The event left before the process did.
+    // The event left before the process did, and without a word of the error.
     expect(received.join('\n').split('{"type":"event"')).toHaveLength(events + 1)
+    expect(received.join('\n')).not.toContain('Tr0ub4dor')
   })
 })
 
@@ -273,9 +342,8 @@ describe('with the real SDK', () => {
     await expect(sentEvents()).resolves.toEqual([])
   })
 
-  it('sends one scrubbed event for a failure a resolver masks', async () => {
-    const run = () =>
-      Promise.reject(new Error('redis://app:fake-pw@cache.test:6379 refused access:0f8fad5b-d9cb-469f-a165-70867728950e'))
+  it('sends one event for a failure a resolver masks, with none of its text', async () => {
+    const run = () => Promise.reject(new Error('the password Tr0ub4dor was refused for 0f8fad5b-d9cb-469f-a165-70867728950e'))
 
     await expect(resolver(run)(undefined, {}, context)).rejects.toThrow('Internal Server Error')
 
@@ -283,8 +351,8 @@ describe('with the real SDK', () => {
     const sent = JSON.stringify(envelopes)
 
     expect(events).toHaveLength(1)
-    expect(sent).toContain('redis://[Filtered]@cache.test:6379 refused')
-    expect(sent).not.toContain('fake-pw')
+    expect(events[0]).toMatchObject({ exception: { values: [{ type: 'Error', value: WITHHELD }] } })
+    expect(sent).not.toContain('Tr0ub4dor')
     expect(sent).not.toContain('0f8fad5b-d9cb-469f-a165-70867728950e')
   })
 
