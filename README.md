@@ -152,12 +152,35 @@ close the PostgreSQL pool and Redis. The Keygrip key set is seeded and rotated w
 |---|---|
 | `yarn lint:check`, `yarn typecheck` | ESLint + Prettier, and `tsc` over `src/` and `test/` |
 | `yarn test`, `yarn test:cov` | the unit tests (no datastore) and the integration suite: the real server on an ephemeral port, the `qpanel_test` database as `qpanel_test_app`, the Redis cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:`. `test:cov` gates 100% on all four metrics |
-| `yarn test:mutation` | Stryker over the unit and integration suites, break threshold 100 (`pre-push` and CI only) |
+| `yarn test:mutation` | Stryker over the unit and integration suites, break threshold 100, then the infrastructure check ("Mutation gate"; `pre-push` and CI only) |
 | `yarn semgrep:ci` | the vendored packs and `semgrep/custom.yml`, over `src/` |
 | `yarn qodana` | the Qodana gate (needs `QODANA_TOKEN` in `.env`) |
 
 Mutation testing (`yarn test:mutation`) is run by `pre-push` and CI, never by hand. The integration suite needs the schema in
 `qpanel_test`: apply it from `qpanel-db-setup` with `yarn migrate:up --test` (that repo's own tests reset it).
+
+## Mutation gate
+
+Stryker counts a mutant as killed when a covering test fails, for whatever reason. A database that refused a connection or
+cancelled a statement therefore "kills" a mutant that no test looked at, and the score reads 100 over a hole. Three things keep
+the score honest:
+
+- **Few workers.** The app role may hold 40 connections (`sql/bootstrap.sql` of `qpanel-db-setup`), shared by every suite on the
+  database. A worker can hold 8 (the test file's pool 2, the admin lock 1, a started service's pool 5). Spare: 16 on a
+  workstation, for the other repositories' suites, and 8 on CI, whose database belongs to the job. That is **3 workers on a
+  workstation and 4 on CI**, fewer on a machine short of cores (`stryker.config.mjs`).
+- **A lock wait is not a statement to cancel.** The role's `statement_timeout` is 15 s; the connection that waits for the admin
+  lock, and only that one, sets it to 0. The wait is bounded by the test support (100 s), and its hook is given longer.
+- **`scripts/mutation-infra-check.mjs`** runs after Stryker, on `reports/mutation/mutation.json`. It fails the gate when a killed
+  or runtime-error mutant died of the infrastructure: too many connections or no slot left, a statement or lock timeout, a server
+  starting or stopping, a connection lost or refused (PostgreSQL's messages in English and in Italian, Redis's and Node's), or an
+  admin lock that never came. It prints counts and mutant locations, never a reason. When it fails, the score is void: free the
+  datastores (is another mutation run on `qpanel_test`?) and run the gate again. A mutant that makes such an error **by itself**,
+  on every run, is a real kill: give it a narrow exception in `scripts/mutation-infra.mjs`, tied to its file and mutator, with
+  the argument beside it. Today there is none.
+
+What the check cannot see: Stryker keeps the reason of the first failed test only, a datastore failure inside the server reaches
+a test as a plain 500, and a mutant that timed out has no reason. The limit on workers is what prevents those.
 
 ## CI
 

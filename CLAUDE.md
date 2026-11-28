@@ -28,6 +28,7 @@ src/lib/                 plain functions with no GraphQL in them: admin/, auth/,
 test/unit/               no datastore
 test/integration/        the real server on an ephemeral port, the real `qpanel_test` database and the real Redis cluster
 test/support/            env, redis (prefix + tracked cleanup), db (admin lock), server helpers
+scripts/                 the coverage audit, and the mutation gate's infrastructure check (`mutation-infra*.mjs`)
 ```
 
 ## Hard rules
@@ -36,6 +37,14 @@ test/support/            env, redis (prefix + tracked cleanup), db (admin lock),
 to the source by hand and running `yarn test`. Never lower a threshold in `vitest.config.mts` or `stryker.config.mjs`; never write
 `ignoreStatic`; never exclude a file in `stryker.config.mjs`. A mutant no test can tell apart gets a `// Stryker disable next-line`
 with the argument beside it, or better, code restructured so it does not exist.
+
+⚠️ **A mutation score is only as good as the datastores under it** (README, "Mutation gate"). A test that fails because PostgreSQL
+refused a connection or cancelled a statement counts as a kill: one worker per core on 32 cores made 174 of 483 kills and errors
+of one run exactly that, and the score read 100. `stryker.config.mjs` bounds the workers by the app role's 40 connections (3 on a
+workstation, 4 on CI): redo the arithmetic when a pool grows or a test opens one more, and never raise the number because "it
+still scores 100". `scripts/mutation-infra-check.mjs` fails the gate on such a death: never delete a pattern from
+`scripts/mutation-infra.mjs` to get a push through. The admin lock's connection alone has `statement_timeout = 0`; a hook that
+waits for the lock needs a timeout longer than the lock's own.
 
 ⚠️ **Never connect to a datastore except as the app role and the `qpanel_dev` Redis user, and never run DDL.** The integration tests use
 `DATABASE_URL_TEST` (checked: `qpanel_test` as `qpanel_test_app`) and Redis as `qpanel_dev` under `qpanel_dev:test:<run id>:` (checked in

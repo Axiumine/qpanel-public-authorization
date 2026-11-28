@@ -28,11 +28,13 @@ export default defineConfig({
       // runs right after vitest, proves the list is complete.
       //
       // Do not add `all` or `extension` here: vitest 4 removed both from CoverageOptions and nothing reads them.
-      include: ['src/**/*.mts'],
+      // The two scripts are the mutation gate's infrastructure check: a gate that is wrong is silent, so it is covered too.
+      include: ['src/**/*.mts', 'scripts/mutation-infra.mjs', 'scripts/mutation-infra-check.mjs'],
       // src/index.mts is the process wiring: it loads the env files, calls start() and stops it on a signal. Everything it
       // decides lives in src/start.mts, which IS covered. Named file by file, never as a glob, so the next file added under
       // src/ cannot be exempted by accident. coverage-exempt.txt names it too, and the audit fails when the two disagree.
-      exclude: ['src/index.mts'],
+      // scripts/mutation-infra-check.mjs is the same kind of wiring (a process exit code), run as a process by its test.
+      exclude: ['src/index.mts', 'scripts/mutation-infra-check.mjs'],
       reporter: ['text', 'text-summary', 'html', 'lcov'],
       thresholds: { 100: true }
     },

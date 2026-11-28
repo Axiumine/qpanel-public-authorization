@@ -43,6 +43,12 @@ export const ADMIN_LOCK_KEY = 4_141_000_001
 /** Waits for the admin lock, and fails loudly instead of waiting for ever behind a worker that died holding it. */
 const ADMIN_LOCK_WAIT_MS = 100_000
 
+/**
+ * What the hook that waits for the lock is given: longer than the wait, so that what ends a hopeless wait is the lock's own
+ * message and not the test runner's (30 s by configuration), which says nothing about a lock.
+ */
+const ADMIN_LOCK_HOOK_MS = ADMIN_LOCK_WAIT_MS + 20_000
+
 export interface AdminLock {
   release(): Promise<void>
 }
@@ -67,6 +73,10 @@ export async function acquireAdminLock(): Promise<AdminLock> {
   })
 
   try {
+    // ⚠️ This connection only. The app role cancels a statement after 15 s (`sql/bootstrap.sql`), and waiting behind another
+    // worker's test is a statement: a cancelled wait fails a test that never ran, which a mutation run counts as a kill. The
+    // timer above bounds the wait instead.
+    await client.query('SET statement_timeout = 0')
     await Promise.race([client.query('SELECT pg_advisory_lock($1)', [ADMIN_LOCK_KEY]), timeout])
   } catch (error) {
     await client.end()
@@ -89,7 +99,7 @@ export function useEmptyAdminTable(db: () => Kysely<Database>): void {
   beforeEach(async () => {
     lock = await acquireAdminLock()
     await db().deleteFrom('admin').execute()
-  })
+  }, ADMIN_LOCK_HOOK_MS)
 
   afterEach(async () => {
     try {
