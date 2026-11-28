@@ -55,6 +55,12 @@ suite resets that schema: run the migrations again if `qpanel.admin` does not ex
 never appear in a message. `describeError` prints a name and a message only for an `Error`; anything else becomes a fixed sentence. The one
 plaintext the service ever prints is the setup token, once, through `Output.print` (`src/start.mts`). Semgrep (`semgrep/custom.yml`) checks it.
 
+⚠️ **Sentry gets no error text, and a process error is one line.** `logError` (`src/lib/log.mts`) is the report point;
+`src/lib/observability.mts` starts Sentry (only with a `DSN`), where `withholdText` removes every text, the request and the user before
+qpanel-common's scrubber (`TODO(common)`) and every transaction is dropped. Uncaught errors belong to `watchUncaught`, installed first in
+`index.mts`: one line with name and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps
+`stopOnTerminationSignals: false`.
+
 ⚠️ **koa-utils builds its Redis client when its module is first evaluated, from `process.env`.** That is why `src/redis.mts` imports it
 dynamically, after `index.mts` has loaded the env files. One service per process: the client is a module singleton, and `start()` closes it
 when the service stops (the boot test starts and stops several in a row, which works).
@@ -97,7 +103,7 @@ purpose: written to `admin.email` it could never match a login, and the only adm
 - **Apollo status**: a resolver error whose field is non-null leaves no data, and Apollo then uses `extensions.http.status` of the error.
 - **`.mts` sources import each other with `.mts` specifiers** (`rewriteRelativeImportExtensions`); `yarn build` compiles `src/` to
   `dist/*.mjs`. `yarn typecheck` (`tsconfig.test.json`) is the one that reads `test/` and the vitest configs.
-- **Env variables are `PORT`, `HOST`, `NODE_ENV`, `TRUST_PROXY` and the shared keys** (`env.example`). `DSN` (Sentry) is not wired.
+- **Env variables are `PORT`, `HOST`, `NODE_ENV`, `TRUST_PROXY` and the shared keys** (`env.example`). `DSN` (optional) turns Sentry on.
 - **The Qodana gate needs `QODANA_TOKEN` in this repo's `.env`** (see `env.example`). Without it `pre-commit` and `pre-push` block;
   `SKIP_QODANA=1` skips that gate only, and says so. Never read or print `.env`.
 - **semgrep is native, trivy needs a writable cache**: if `~/.cache/trivy/db` is owned by root, run it with `TRIVY_CACHE_DIR` elsewhere.
