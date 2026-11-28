@@ -1,6 +1,9 @@
 import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
+import { readKek, rotateKeygrip, seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
+import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { createServer } from '../../src/app.mts'
 import { connectRedis } from '../../src/redis.mts'
 import { DATABASE_POOL_SIZE, reportPoolError, start } from '../../src/start.mts'
 
@@ -13,6 +16,13 @@ vi.mock('@thedoctorweb_agency/qpanel-common/db/createDatabase', async (importOri
   const original = await importOriginal<typeof import('@thedoctorweb_agency/qpanel-common/db/createDatabase')>()
 
   return { ...original, createDatabase: vi.fn(original.createDatabase) }
+})
+
+// The real `createServer`, watched: what the composition root hands the server is read here without a datastore.
+vi.mock('../../src/app.mts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../src/app.mts')>()
+
+  return { ...original, createServer: vi.fn(original.createServer) }
 })
 
 /** A complete environment whose datastores do not exist: `start` must fail before it opens any of them. */
@@ -101,6 +111,34 @@ describe('start, when the boot fails after it opened Redis and the pool', () => 
     await expect(start(unreachableEnv(), silent)).rejects.toThrow(/^No Keygrip key set in Redis/)
 
     expect(log).toHaveBeenCalledExactlyOnceWith('Cleanup after a failed start failed: Error: The client is closed')
+  })
+})
+
+describe('start, with a Keygrip record', () => {
+  // ⚠️ A unit test on purpose: it cannot fail for a reason of the shared datastores, which a mutation run would count as a kill.
+  it('hands the server the material of the stored cookie-signing keys, newest first', async () => {
+    const hashes = new Map<string, Record<string, string>>()
+    const store = {
+      hGetAll: (key: string) => Promise.resolve(hashes.get(key) ?? {}),
+      hSet: (key: string, value: Record<string, string>) => Promise.resolve(hashes.set(key, value))
+    }
+    const env = unreachableEnv()
+    const keyspace = createKeyspace(String(env['REDIS_KEY']))
+    const kek = readKek(env['KEYGRIP_KEK'])
+    await seedKeygrip(store, keyspace, kek)
+    const { keys } = await rotateKeygrip(store, keyspace, kek)
+    vi.mocked(connectRedis).mockResolvedValueOnce({ client: store, close: () => Promise.resolve() } as unknown as Awaited<
+      ReturnType<typeof connectRedis>
+    >)
+    // The boot ends where the server would be built: nothing listens and no datastore is reached.
+    vi.mocked(createServer).mockRejectedValueOnce(new Error('the boot stops here'))
+
+    await expect(start(env, silent)).rejects.toThrow('the boot stops here')
+
+    expect(keys).toHaveLength(2)
+    expect(createServer).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ keygripKeys: keys.map((key) => key.material) })
+    )
   })
 })
 
