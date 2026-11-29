@@ -83,9 +83,13 @@ resource service and the SPA. Never copy them back here: a change to a rule or a
 ⚠️ **`confirmEmailChange` consumes its token last.** The order is the rate limit, the lookup (`readEmailChangeToken` does not consume),
 the row plus its `email_changed` audit event in one transaction (`changeAdminEmail`), `revokeAllSessions`, and only then
 `deleteEmailChangeToken`: a failure after the row changed leaves the link valid, so a second click finishes the change. Do not move the
-delete up. Every refusal (unknown, used, expired, empty, a stored address outside `normalizeEmail`'s form, no admin row) is the one
-`400` "This link is invalid or has expired."; never say which. A stored address that `normalizeEmail` would change is refused on
-purpose: written to `admin.email` it could never match a login, and the only admin would be locked out.
+delete up. Every refusal (unknown, used, expired, empty, a new address outside `normalizeEmail`'s form, no admin row, a password changed
+since the request, an admin address that is neither the old nor the new one) is the one `400` "This link is invalid or has expired.";
+never say which. A new address that `normalizeEmail` would change is refused on purpose: written to `admin.email` it could never match a
+login, and the only admin would be locked out.
+
+⚠️ **Login reads the admin row again once the session is stored** (`issueSession`'s `confirm`) and ends the session if the email or hash
+changed. Do not drop it.
 
 ## Traps
 
