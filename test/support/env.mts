@@ -1,4 +1,5 @@
-import { loadServiceEnv } from '../../src/env.mts'
+import { findUp, loadEnvFile, loadServiceEnv } from '../../src/env.mts'
+import { borrowedEnvFile } from './borrowedEnv.mts'
 
 let loaded = false
 
@@ -12,6 +13,13 @@ export function loadTestEnv(): void {
   if (loaded) return
   loaded = true
 
+  const borrowed = borrowedEnvFile(process.cwd())
+  if (borrowed !== undefined) {
+    // The shared file first, as `loadServiceEnv` orders them: what is exported wins, then the earlier file.
+    const shared = findUp('.env.shared', process.cwd())
+    if (shared !== undefined) loadEnvFile(shared)
+    loadEnvFile(borrowed)
+  }
   loadServiceEnv(process.cwd())
 }
 
