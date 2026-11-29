@@ -3,7 +3,7 @@ import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimi
 import { GraphQLBoolean, GraphQLNonNull, GraphQLString } from 'graphql'
 
 import { writeAuditEvent } from '../../../lib/audit/writeAuditEvent.mts'
-import { authenticate } from '../../../lib/auth/authenticate.mts'
+import { authenticate, credentialsStillCurrent } from '../../../lib/auth/authenticate.mts'
 import { issueSession } from '../../../lib/auth/issueSession.mts'
 import { enforceRateLimit } from '../../../lib/graphql/rateLimit.mts'
 import { resolver } from '../../../lib/graphql/resolver.mts'
@@ -26,6 +26,10 @@ interface LoginAdminArgs {
  * audited as `login_failed`: with the address and the user agent of the caller, the email only when it is the admin's, never
  * the password. A request the rate limit refuses writes no audit event: the append-only table would otherwise be the cheapest way
  * to fill the disk.
+ *
+ * ⚠️ **The row is read again once the session is stored** (`issueSession`'s `confirm`). A password or email change that committed
+ * after the comparison, and revoked every session before this one existed, would otherwise leave it alive: the session is ended,
+ * the attempt is audited as `login_failed` too, and the answer is the same `401`.
  */
 export const loginAdmin = {
   type: new GraphQLNonNull(LoginPayloadType),
@@ -69,6 +73,18 @@ export const loginAdmin = {
       detail: { rememberMe }
     })
 
-    return issueSession(deps, cookies, { adminId: result.admin.id, email: result.admin.email, rememberMe })
+    return issueSession(deps, cookies, { adminId: result.admin.id, email: result.admin.email, rememberMe }, async () => {
+      if (await credentialsStillCurrent(deps.db, result.checked)) return
+
+      await writeAuditEvent(deps.db, {
+        action: 'login_failed',
+        entityType: 'admin',
+        entityId: result.admin.id,
+        client,
+        detail: { reason: 'credentials_changed', email: result.admin.email }
+      })
+
+      throwUnauthorizedError(INVALID_CREDENTIALS_MESSAGE)
+    })
   })
 }

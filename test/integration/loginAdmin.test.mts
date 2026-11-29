@@ -250,6 +250,85 @@ describe('loginAdmin with credentials that are wrong', () => {
   })
 })
 
+describe('loginAdmin while the credentials change under it', () => {
+  /** Runs `change` after the password has been compared: the window a concurrent password or email change lands in. */
+  function afterTheComparison(change: () => Promise<unknown>) {
+    const { verify } = deps.passwords
+    vi.spyOn(deps.passwords, 'verify').mockImplementationOnce(async (password, passwordHash) => {
+      const matches = await verify(password, passwordHash)
+      await change()
+
+      return matches
+    })
+  }
+
+  async function indexedSessions(): Promise<string[]> {
+    return Object.keys(await run.cluster.hGetAll(deps.keys.sessionIndex(ADMIN_ID))).sort()
+  }
+
+  /** The access and refresh session keys this file has written: a session key is the prefix and a token's digest. */
+  function sessionKeys(): string[] {
+    return run.touched().filter((key) => /^[0-9a-f]{64}$/.test(key.slice(run.prefix.length)))
+  }
+
+  /** Of the session keys written since `before` was taken: how many there are, and how many still exist. */
+  async function sessionKeysSince(before: string[]): Promise<{ written: number; alive: number }> {
+    const written = sessionKeys().filter((key) => !before.includes(key))
+    const alive = await Promise.all(written.map((key) => run.cluster.exists(key)))
+
+    return { written: written.length, alive: alive.filter((count) => count === 1).length }
+  }
+
+  it.each([
+    ['the password', async () => ({ passwordHash: await deps.passwords.hash('An0ther-Passw0rd!') })],
+    ['the email', async () => ({ email: `moved-${randomUUID()}@example.com` })]
+  ])('answers the same 401 when %s changed, and leaves no session behind', async (_label, change) => {
+    const client = newTestClient('login-changed-meanwhile')
+    const values = await change()
+    const before = await indexedSessions()
+    const keysBefore = sessionKeys()
+    afterTheComparison(() => db.updateTable('admin').set(values).execute())
+
+    const response = await login(client)
+
+    expect(response.status).toBe(401)
+    expect(response.body.errors[0].extensions.description).toBe(GENERIC)
+    expect(response.headers.getSetCookie()).toEqual([])
+    expect(await indexedSessions()).toEqual(before)
+    expect(await sessionKeysSince(keysBefore)).toEqual({ written: 2, alive: 0 })
+    expect(await auditEventsFor(db, client.userAgent)).toMatchObject([
+      { action: 'login_succeeded', entityType: 'admin', entityId: ADMIN_ID, detail: { rememberMe: false } },
+      {
+        action: 'login_failed',
+        entityType: 'admin',
+        entityId: ADMIN_ID,
+        ip: client.ip,
+        detail: { reason: 'credentials_changed', email: adminEmail }
+      }
+    ])
+  })
+
+  it('ends the session when the second read of the admin row fails, and answers 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const before = await indexedSessions()
+    const keysBefore = sessionKeys()
+    const select = db.selectFrom.bind(db)
+    vi.spyOn(db, 'selectFrom')
+      .mockImplementationOnce(select)
+      .mockImplementationOnce(() => {
+        throw new Error('connect ECONNREFUSED 192.168.100.201:5432')
+      })
+
+    const response = await login(newTestClient('login-reread-down'))
+
+    expect(response.status).toBe(500)
+    expect(response.headers.getSetCookie()).toEqual([])
+    expect(JSON.stringify(response.body)).not.toContain('192.168')
+    expect(await indexedSessions()).toEqual(before)
+    expect(await sessionKeysSince(keysBefore)).toEqual({ written: 2, alive: 0 })
+  })
+})
+
 describe('loginAdmin and its limits', () => {
   it('refuses the twenty-first attempt of one address in 15 minutes, with no password comparison and no audit event', async () => {
     const client = newTestClient('login-limit-ip')

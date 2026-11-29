@@ -62,6 +62,22 @@ async function adminEmail(): Promise<string | undefined> {
   return (await db.selectFrom('admin').select('email').executeTakeFirst())?.email
 }
 
+/** A token as the resource service issues it: for the admin row as it is now, to `newEmail`. */
+async function issueToken(newEmail: string = NEW_EMAIL): Promise<string> {
+  const row = await db.selectFrom('admin').select(['email', 'passwordChangedAt']).executeTakeFirstOrThrow()
+
+  return await issueEmailChangeToken(run.cluster, deps.keys, {
+    newEmail,
+    oldEmail: row.email,
+    passwordChangedAt: row.passwordChangedAt
+  })
+}
+
+/** The address a pending token would give the admin, `undefined` once the token is gone. */
+async function pendingEmail(token: string): Promise<string | undefined> {
+  return (await readEmailChangeToken(run.cluster, deps.keys, token))?.newEmail
+}
+
 async function openSession() {
   return await createSession(run.cluster, deps.keys, { adminId: ADMIN_ID, claims: { email: oldEmail }, rememberMe: false })
 }
@@ -69,7 +85,7 @@ async function openSession() {
 describe('confirmEmailChange with a pending token', () => {
   it('changes the address, ends every session, consumes the token and audits it with both addresses', async () => {
     const client = newTestClient('confirm-ok')
-    const token = await issueEmailChangeToken(run.cluster, deps.keys, NEW_EMAIL)
+    const token = await issueToken()
     const sessions = [await openSession(), await openSession()]
 
     const response = await confirm(client, token)
@@ -96,7 +112,7 @@ describe('confirmEmailChange with a pending token', () => {
   })
 
   it('moves the login to the new address: the old one no longer signs in, the new one does, with the same password', async () => {
-    const token = await issueEmailChangeToken(run.cluster, deps.keys, NEW_EMAIL)
+    const token = await issueToken()
 
     await confirm(newTestClient('confirm-login'), token)
 
@@ -118,7 +134,7 @@ describe('confirmEmailChange with a pending token', () => {
 
   it('answers the same 400 when the link is used a second time, and changes and audits nothing more', async () => {
     const client = newTestClient('confirm-twice')
-    const token = await issueEmailChangeToken(run.cluster, deps.keys, NEW_EMAIL)
+    const token = await issueToken()
     await confirm(client, token)
 
     const second = await confirm(client, token)
@@ -128,19 +144,24 @@ describe('confirmEmailChange with a pending token', () => {
     expect(await auditEventsFor(db, client.userAgent)).toHaveLength(1)
   })
 
-  it('leaves the other pending tokens alone: each lives until its own 24 hours are up', async () => {
-    const used = await issueEmailChangeToken(run.cluster, deps.keys, NEW_EMAIL)
-    const other = await issueEmailChangeToken(run.cluster, deps.keys, 'other@example.com')
+  it('ends the other pending links: the address they were requested for is no longer the admin', async () => {
+    const used = await issueToken()
+    const other = await issueToken('other@example.com')
+    await confirm(newTestClient('confirm-other-used'), used)
+    const client = newTestClient('confirm-other')
 
-    await confirm(newTestClient('confirm-other'), used)
+    const response = await confirm(client, other)
 
-    expect(await readEmailChangeToken(run.cluster, deps.keys, other)).toBe('other@example.com')
+    expect(response.status).toBe(400)
+    expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
+    expect(await adminEmail()).toBe(NEW_EMAIL)
+    expect(await auditEventsFor(db, client.userAgent)).toEqual([])
   })
 
   it('keeps the link valid when ending the sessions fails, so opening it again finishes the change', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const client = newTestClient('confirm-retry')
-    const token = await issueEmailChangeToken(run.cluster, deps.keys, NEW_EMAIL)
+    const token = await issueToken()
     const session = await openSession()
     const down = new Proxy(run.cluster, {
       get(target, property) {
@@ -162,7 +183,7 @@ describe('confirmEmailChange with a pending token', () => {
     } finally {
       await broken.stop()
     }
-    expect(await readEmailChangeToken(run.cluster, deps.keys, token)).toBe(NEW_EMAIL)
+    expect(await pendingEmail(token)).toBe(NEW_EMAIL)
     expect(await readAccessSession(run.cluster, deps.keys, `access:${session.accessToken}`)).toBeDefined()
 
     expect((await confirm(client, token)).status).toBe(200)
@@ -190,7 +211,7 @@ describe('confirmEmailChange with a token that does not confirm', () => {
 
   it('refuses a stored address that is not in the normal form of the admin table, which no login could match', async () => {
     const client = newTestClient('confirm-malformed')
-    const token = await issueEmailChangeToken(run.cluster, deps.keys, 'Not An Email')
+    const token = await issueToken('Not An Email')
 
     const response = await confirm(client, token)
 
@@ -202,14 +223,38 @@ describe('confirmEmailChange with a token that does not confirm', () => {
 
   it('refuses when there is no admin row, and keeps the token', async () => {
     const client = newTestClient('confirm-no-admin')
-    const token = await issueEmailChangeToken(run.cluster, deps.keys, NEW_EMAIL)
+    const token = await issueToken()
     await db.deleteFrom('admin').execute()
 
     const response = await confirm(client, token)
 
     expect(response.status).toBe(400)
     expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
-    expect(await readEmailChangeToken(run.cluster, deps.keys, token)).toBe(NEW_EMAIL)
+    expect(await pendingEmail(token)).toBe(NEW_EMAIL)
+    expect(await auditEventsFor(db, client.userAgent)).toEqual([])
+  })
+})
+
+describe('confirmEmailChange with a link the admin row has moved past', () => {
+  const later = () => new Date(Date.now() + 60_000)
+
+  it.each([
+    ['the password changed since the request', () => ({ passwordChangedAt: later() })],
+    ['the address is a third one by now', () => ({ email: 'third@example.com' })],
+    ['the address is the new one, the password changed since', () => ({ email: NEW_EMAIL, passwordChangedAt: later() })]
+  ])('answers the usual 400 when %s, changes nothing and ends no session', async (_label, change) => {
+    const client = newTestClient('confirm-stale')
+    const token = await issueToken()
+    const session = await openSession()
+    await db.updateTable('admin').set(change()).execute()
+    const before = await db.selectFrom('admin').selectAll().executeTakeFirstOrThrow()
+
+    const response = await confirm(client, token)
+
+    expect(response.status).toBe(400)
+    expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
+    expect(await db.selectFrom('admin').selectAll().executeTakeFirstOrThrow()).toStrictEqual(before)
+    expect(await readAccessSession(run.cluster, deps.keys, `access:${session.accessToken}`)).toBeDefined()
     expect(await auditEventsFor(db, client.userAgent)).toEqual([])
   })
 })
@@ -231,14 +276,14 @@ describe('confirmEmailChange and its rate limit', () => {
 
   it('counts the attempt before it looks at the token: a right token over the limit is refused and stays pending', async () => {
     const client = newTestClient('confirm-limit-right')
-    const token = await issueEmailChangeToken(run.cluster, deps.keys, NEW_EMAIL)
+    const token = await issueToken()
     for (let attempt = 0; attempt < RATE_LIMITS.emailConfirm.limit; attempt++) await confirm(client, 'never-issued')
 
     const response = await confirm(client, token)
 
     expect(response.status).toBe(429)
     expect(await adminEmail()).toBe(oldEmail)
-    expect(await readEmailChangeToken(run.cluster, deps.keys, token)).toBe(NEW_EMAIL)
+    expect(await pendingEmail(token)).toBe(NEW_EMAIL)
     expect(await auditEventsFor(db, client.userAgent)).toEqual([])
   })
 })

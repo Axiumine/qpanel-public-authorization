@@ -62,6 +62,11 @@ characters). The email is stored trimmed and lower-case.
    `login_failed`.
 4. On success the audit event `login_succeeded` is written first, then the session is opened (below). A failing audit write stops the
    login: no audit row, no session.
+5. **The row is read again once the session is stored**, before either token leaves the server. A password or email change that committed
+   after step 2, and ended every session before this one existed, would otherwise leave it alive. If the row no longer holds the email and
+   the password hash of step 2, the session is ended (`logoutSession`), the attempt is audited as `login_failed` (reason
+   `credentials_changed`, after the `login_succeeded` of step 4) and the answer is the `401` of step 3. A failure of this read ends the
+   session too, and answers `500`.
 
 `rememberMe: true` (the boolean, nothing else) makes the session last 30 days instead of 1, counted from this login and never extended.
 
@@ -75,23 +80,26 @@ Keygrip keys, `HttpOnly`, `SameSite=Strict`, `Path=/`; `Secure` is added by ngin
 ## Confirming an email change
 
 `confirmEmailChange(token): Boolean!` finishes what the resource service's `requestEmailChange` started (ADR-009): that one checked the
-admin's password, stored the new address in Redis under the SHA-256 of a random token for 24 hours, and mailed the link to the new
-address. The token is the only credential here, so the operation is public. In this order:
+admin's password, stored the change in Redis under the SHA-256 of a random token for 24 hours (the new address, and the address and
+`password_changed_at` of the `admin` row at that moment), and mailed the link to the new address. The token is the only credential
+here, so the operation is public. In this order:
 
 1. **Rate limit**, counted first: 20 attempts per client address in an hour (`RATE_LIMITS.emailConfirm` of `qpanel-common`, bucket `email-confirm`).
    Over it: `429`, nothing else is looked at, no audit event.
-2. **The token's lookup** (`readEmailChangeToken`, which does not consume it). An unknown, used, expired or empty token, and a stored
+2. **The token's lookup** (`readEmailChangeToken`, which does not consume it). An unknown, used, expired or empty token, and a new
    address that is not in the `admin` table's normal form (trimmed, lower-case, one `@`: a login by it would never match, and the
    admin would be locked out), are one answer: `400`, "This link is invalid or has expired."
 3. **The row**: in one transaction the `admin` row is locked, its `email` becomes the new address and the `email_changed` audit event
-   is written, so the row and its trail commit together. No admin row: the same `400`, and the token stays.
+   is written, so the row and its trail commit together. The change applies only while `password_changed_at` is the one the token was
+   made with and the row's address is the old one, or already the new one (step 5 failed and the link is opened again). Otherwise, and
+   with no admin row: the same `400`, and nothing changes.
 4. **Every session of the admin ends** (`revokeAllSessions`), the caller's included.
 5. **The token is deleted**, last, and the answer is `true`.
 
 ⚠️ The token goes after the sessions, not before: a failure once the row has changed (a Redis timeout while the sessions end, a plain
 `500`) leaves the link valid, so opening it again finishes the job. The change is idempotent; the second run appends a second
-`email_changed` row. Any other email-change token still pending stays valid until its own 24 hours are up: they are not indexed, so
-they cannot be found to be deleted.
+`email_changed` row. Other pending email-change tokens are not indexed, so they cannot be found to be deleted: they stay until their
+own 24 hours are up, and a changed password or address stops them from applying.
 
 ## Audit trail
 
@@ -101,7 +109,7 @@ The service appends to `audit_event`: it can insert and read, never update or de
 |---|---|---|---|
 | `admin_setup` | `setupAdmin` created the admin | `admin` / `1` | none |
 | `login_succeeded` | `loginAdmin` opened a session | `admin` / `1` | `{ "rememberMe": boolean }` |
-| `login_failed` | `loginAdmin` refused the credentials | `admin` / `1` for a wrong password, none for an unknown email | `{ "reason": "wrong_password", "email": "<the admin's email>" }` or `{ "reason": "unknown_email" }`: the email typed is stored only when it is the admin's |
+| `login_failed` | `loginAdmin` refused the credentials, or they changed while it ran | `admin` / `1` for a wrong password and for changed credentials, none for an unknown email | `{ "reason": "wrong_password", "email": "<the admin's email>" }`, `{ "reason": "credentials_changed", "email": "<the email checked>" }` or `{ "reason": "unknown_email" }`: the email typed is stored only when it is the admin's |
 | `email_changed` | `confirmEmailChange` gave the admin row its new address | `admin` / `1` | `{ "oldEmail": "<the address replaced>", "newEmail": "<the new one>" }` |
 
 Every row carries the caller's address (`ip`) and `User-Agent` (cut at 512 characters). No row ever holds a password, a token or a hash. A request the rate limit refuses writes nothing: the append-only table must not be the cheapest way to fill the disk.
