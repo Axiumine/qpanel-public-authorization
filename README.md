@@ -210,6 +210,9 @@ a test as a plain 500, and a mutant that timed out has no reason. The limit on w
 Qodana (it needs a JetBrains Cloud token): semgrep, trivy, lint, typecheck, `yarn test:cov` (100% on four metrics, integration suite
 included) and `yarn test:mutation` (score 100). Nothing is weaker than its hook.
 
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
+trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+
 The integration suite needs the real schema and a Redis cluster, so the job starts both, throwaway, for its own length:
 
 - **PostgreSQL 18.7** as a `services:` container (image pinned by digest). The schema is built from the private package
