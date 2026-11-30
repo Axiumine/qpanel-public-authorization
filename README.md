@@ -155,6 +155,13 @@ repo's own `.env`, found by walking up from the working directory, and never ove
 
 A missing or malformed variable stops the boot with a message that names it and never quotes a value.
 
+### Infisical
+
+With the `INFISICAL_*` settings of the workspace's `env.shared.example`, `src/index.mts` then fills every variable above
+that is still unset, `NODE_ENV` excepted, from the folders `/shared` and `/qpanel-public-authorization` of the Infisical
+project (`INFISICAL_SECRET_PATHS` names others). What is already set wins, nothing else those folders hold reaches the
+process, and a load that fails stops the boot (`src/infisical.mts`, parent ADR-040). The tests never reach an Infisical.
+
 ## Run
 
 ```
