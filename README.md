@@ -160,7 +160,11 @@ A missing or malformed variable stops the boot with a message that names it and 
 With the `INFISICAL_*` settings of the workspace's `env.shared.example`, `src/index.mts` then fills every variable above
 that is still unset, `NODE_ENV` excepted, from the folders `/shared` and `/qpanel-public-authorization` of the Infisical
 project (`INFISICAL_SECRET_PATHS` names others). What is already set wins, nothing else those folders hold reaches the
-process, and a load that fails stops the boot (`src/infisical.mts`, parent ADR-040). The tests never reach an Infisical.
+process, and a load that fails stops the boot (`src/infisical.mts`, parent ADR-040).
+
+The tests and the Qodana gate ask Infisical only for a value that neither the shell nor an env file holds: the test
+settings (`DATABASE_URL_TEST`, `REDIS_*`) and `QODANA_TOKEN`, from the same two folders, which must both exist
+(`.githooks/gate-env.mjs`, parent ADR-041). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
 
 ## Run
 
@@ -183,7 +187,7 @@ close the PostgreSQL pool and Redis. The Keygrip key set is seeded and rotated w
 | `yarn test`, `yarn test:cov` | the unit tests (no datastore) and the integration suite: the real server on an ephemeral port, the `qpanel_test` database as `qpanel_test_app`, the Redis cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:`. `test:cov` gates 100% on all four metrics |
 | `yarn test:mutation` | Stryker over the unit and integration suites, break threshold 100, then the infrastructure check ("Mutation gate"; `pre-push` and CI only) |
 | `yarn semgrep:ci` | the vendored packs and `semgrep/custom.yml`, over `src/` |
-| `yarn qodana` | the Qodana gate (needs `QODANA_TOKEN` in `.env`) |
+| `yarn qodana` | the Qodana gate (needs `QODANA_TOKEN`: `.env` or Infisical) |
 
 Mutation testing (`yarn test:mutation`) is run by `pre-push` and CI, never by hand. The integration suite needs the schema in
 `qpanel_test`: apply it from `qpanel-db-setup` with `yarn migrate:up --test` (that repo's own tests reset it).
