@@ -91,7 +91,7 @@ describe('errorBody', () => {
       message: 'Bad Request'
     })
     expect(errorBody({ status: 413 })).toEqual({ message: 'Payload Too Large' })
-    expect(errorBody(new Error('connect ECONNREFUSED 192.168.100.201:5432'))).toEqual({ message: 'Internal Server Error' })
+    expect(errorBody(new Error('connect ECONNREFUSED 192.0.2.201:5432'))).toEqual({ message: 'Internal Server Error' })
   })
 
   it('has a name for a status the standard list does not', () => {

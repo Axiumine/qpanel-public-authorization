@@ -62,7 +62,7 @@ describe('setupStatus', () => {
   it('answers a 500 that quotes nothing of the failure when the database fails', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(db, 'selectFrom').mockImplementationOnce(() => {
-      throw new Error('connect ECONNREFUSED 192.168.100.201:5432')
+      throw new Error('connect ECONNREFUSED 192.0.2.201:5432')
     })
 
     const response = await postGraphQL(server, QUERY)
@@ -73,6 +73,6 @@ describe('setupStatus', () => {
     expect(response.body.errors).toHaveLength(1)
     expect(response.body.errors[0].message).toBe('Internal Server Error')
     expect(JSON.stringify(response.body)).not.toContain('192.168')
-    expect(log).toHaveBeenCalledExactlyOnceWith('GraphQL resolver failed: Error: connect ECONNREFUSED 192.168.100.201:5432')
+    expect(log).toHaveBeenCalledExactlyOnceWith('GraphQL resolver failed: Error: connect ECONNREFUSED 192.0.2.201:5432')
   })
 })

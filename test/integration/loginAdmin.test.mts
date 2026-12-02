@@ -240,7 +240,7 @@ describe('loginAdmin with credentials that are wrong', () => {
   it('does not hide a failure of the database behind a 401', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(db, 'selectFrom').mockImplementationOnce(() => {
-      throw new Error('connect ECONNREFUSED 192.168.100.201:5432')
+      throw new Error('connect ECONNREFUSED 192.0.2.201:5432')
     })
 
     const response = await login(newTestClient('login-db-down'))
@@ -316,7 +316,7 @@ describe('loginAdmin while the credentials change under it', () => {
     vi.spyOn(db, 'selectFrom')
       .mockImplementationOnce(select)
       .mockImplementationOnce(() => {
-        throw new Error('connect ECONNREFUSED 192.168.100.201:5432')
+        throw new Error('connect ECONNREFUSED 192.0.2.201:5432')
       })
 
     const response = await login(newTestClient('login-reread-down'))

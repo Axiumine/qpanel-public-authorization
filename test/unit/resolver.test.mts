@@ -38,13 +38,13 @@ describe('resolver', () => {
 
   it('logs anything else and answers a plain 500 that quotes nothing of it', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const run = () => Promise.reject(new Error('connect ECONNREFUSED 192.168.100.201:5432'))
+    const run = () => Promise.reject(new Error('connect ECONNREFUSED 192.0.2.201:5432'))
 
     const failure: unknown = await resolver(run)(undefined, {}, context).catch((error: unknown) => error)
 
     expect(failure).toBeInstanceOf(GraphQLError)
     expect(failure).toMatchObject({ message: 'Internal Server Error', extensions: { http: { status: 500 } } })
     expect(JSON.stringify((failure as GraphQLError).extensions)).not.toContain('192.168')
-    expect(log).toHaveBeenCalledExactlyOnceWith('GraphQL resolver failed: Error: connect ECONNREFUSED 192.168.100.201:5432')
+    expect(log).toHaveBeenCalledExactlyOnceWith('GraphQL resolver failed: Error: connect ECONNREFUSED 192.0.2.201:5432')
   })
 })

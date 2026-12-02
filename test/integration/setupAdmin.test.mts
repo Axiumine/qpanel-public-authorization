@@ -164,7 +164,7 @@ describe('setupAdmin with the right token', () => {
   it('answers a plain error, creates nothing and keeps the token when the database fails', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(db, 'transaction').mockImplementationOnce(() => {
-      throw new Error('connect ECONNREFUSED 192.168.100.201:5432')
+      throw new Error('connect ECONNREFUSED 192.0.2.201:5432')
     })
     const client = newTestClient('setup-db-down')
     const setupToken = await issueSetupToken(run.cluster, deps.keys)

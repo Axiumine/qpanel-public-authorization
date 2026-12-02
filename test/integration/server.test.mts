@@ -108,14 +108,14 @@ describe(`the GraphQL endpoint ${ENDPOINT}`, () => {
   it('answers 500 with a fixed body, and logs the failure, when the server itself breaks', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     vi.spyOn(server.apollo, 'executeHTTPGraphQLRequest').mockRejectedValueOnce(
-      new Error('connect ECONNREFUSED 192.168.100.201:6379')
+      new Error('connect ECONNREFUSED 192.0.2.201:6379')
     )
 
     const response = await postGraphQL(server, '{ __typename }')
 
     expect(response.status).toBe(500)
     expect(response.body).toEqual({ message: 'Internal Server Error' })
-    expect(log).toHaveBeenCalledExactlyOnceWith('Request failed: Error: connect ECONNREFUSED 192.168.100.201:6379')
+    expect(log).toHaveBeenCalledExactlyOnceWith('Request failed: Error: connect ECONNREFUSED 192.0.2.201:6379')
   })
 
   it('does not log a client error', async () => {
