@@ -1,5 +1,7 @@
 # qpanel-public-authorization
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-public-authorization/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-public-authorization)
+
 qPanel's front door: the one GraphQL service that needs no session. It tells the SPA whether the instance has an admin yet, runs
 the first-run setup, logs the admin in and confirms an email change. Koa 3 + Apollo Server 5, port **4141**, endpoint `POST /public-authorization`.
 Part of the [qPanel workspace](../../README.md); the architecture and the auth model are in its `docs/`.
@@ -238,3 +240,11 @@ The integration suite needs the real schema and a Redis cluster, so the job star
 
 Every password in the workflow is a throwaway one for datastores that live and die with the job. The pre-commit and pre-push hooks run
 the same gates locally against the real `qpanel_test` database and the LAN Redis cluster.
+
+## Security
+
+Report a vulnerability in private: see [`SECURITY.md`](./SECURITY.md).
+
+## License
+
+AGPL-3.0-or-later (parent ADR-047): the full text is in [`LICENSE`](./LICENSE).

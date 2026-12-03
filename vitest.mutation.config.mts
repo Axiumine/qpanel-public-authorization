@@ -18,6 +18,7 @@ const graphqlEntry = createRequire(import.meta.url).resolve('graphql')
 export default defineConfig({
   resolve: { alias: [{ find: /^graphql$/, replacement: graphqlEntry }] },
   test: {
+    // `.mts` only: the property-based tests (test/property/*.ts) stay out, so that no random input decides whether a mutant dies.
     include: ['test/unit/**/*.test.mts', 'test/integration/**/*.test.mts'],
     setupFiles: ['./vitest.testNames.mts'],
     fileParallelism: false,

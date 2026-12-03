@@ -45,7 +45,9 @@ export default defineConfig({
         resolve,
         test: {
           name: 'unit',
-          include: ['test/unit/**/*.test.mts'],
+          // The `.ts` files are the property-based tests (fast-check): no datastore either. The extension is the one OpenSSF
+          // Scorecard's Fuzzing check reads.
+          include: ['test/unit/**/*.test.mts', 'test/property/**/*.property.test.ts'],
           // Caps how long a test's name may be: the mutation gate selects tests by name, and past a size it cannot.
           setupFiles: ['./vitest.testNames.mts']
         }
