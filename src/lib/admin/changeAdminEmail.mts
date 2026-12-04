@@ -1,5 +1,5 @@
-import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { PendingEmailChange } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import { ADMIN_ID, type Database } from '@axiumine/qpanel-common/db/schema'
+import type { PendingEmailChange } from '@axiumine/qpanel-common/session/oneShotTokens'
 import type { Kysely } from 'kysely'
 
 import { writeAuditEvent } from '../audit/writeAuditEvent.mts'

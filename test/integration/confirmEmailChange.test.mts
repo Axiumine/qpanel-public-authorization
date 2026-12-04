@@ -1,8 +1,8 @@
-import { ADMIN_ID, type Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { createSession } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
-import { issueEmailChangeToken, readEmailChangeToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
-import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
-import { readAccessSession, readSessionHash } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import { ADMIN_ID, type Database } from '@axiumine/qpanel-common/db/schema'
+import { createSession } from '@axiumine/qpanel-common/session/lifecycle'
+import { issueEmailChangeToken, readEmailChangeToken } from '@axiumine/qpanel-common/session/oneShotTokens'
+import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
+import { readAccessSession, readSessionHash } from '@axiumine/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 

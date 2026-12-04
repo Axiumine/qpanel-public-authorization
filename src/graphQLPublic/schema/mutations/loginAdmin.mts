@@ -1,5 +1,5 @@
 import { throwUnauthorizedError } from '@axiumine/koa-utils/graphQL/throw/throwUnauthorizedError'
-import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 import { GraphQLBoolean, GraphQLNonNull, GraphQLString } from 'graphql'
 
 import { writeAuditEvent } from '../../../lib/audit/writeAuditEvent.mts'

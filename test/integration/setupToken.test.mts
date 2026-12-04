@@ -1,5 +1,5 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { checkSetupToken, issueSetupToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { checkSetupToken, issueSetupToken } from '@axiumine/qpanel-common/session/oneShotTokens'
 import type { Kysely } from 'kysely'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 

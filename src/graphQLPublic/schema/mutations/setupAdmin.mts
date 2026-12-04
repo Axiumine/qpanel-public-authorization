@@ -1,9 +1,9 @@
 import { throwConflictError } from '@axiumine/koa-utils/graphQL/throw/throwConflictError'
 import { throwErrorWrongUserInput } from '@axiumine/koa-utils/graphQL/throw/throwErrorWrongUserInput'
 import { throwForbiddenError } from '@axiumine/koa-utils/graphQL/throw/throwForbiddenError'
-import { checkPassword, normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
-import { checkSetupToken, deleteSetupToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
-import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import { checkPassword, normalizeEmail } from '@axiumine/qpanel-common/auth/credentials'
+import { checkSetupToken, deleteSetupToken } from '@axiumine/qpanel-common/session/oneShotTokens'
+import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 import { GraphQLNonNull, GraphQLString } from 'graphql'
 
 import { adminExists } from '../../../lib/admin/adminExists.mts'

@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto'
 import { createServer as createNetServer, type Server } from 'node:net'
 
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import { checkSetupToken } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { checkSetupToken } from '@axiumine/qpanel-common/session/oneShotTokens'
 import { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 

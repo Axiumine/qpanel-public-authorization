@@ -1,8 +1,4 @@
-import {
-  deleteSetupToken,
-  issueSetupToken,
-  SETUP_TOKEN_TTL_SECONDS
-} from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
+import { deleteSetupToken, issueSetupToken, SETUP_TOKEN_TTL_SECONDS } from '@axiumine/qpanel-common/session/oneShotTokens'
 
 import type { AppDeps } from '../../deps.mts'
 import type { Output } from '../../output.mts'

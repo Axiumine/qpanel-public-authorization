@@ -45,7 +45,7 @@ Then it hashes the password (bcrypt, 14 rounds), inserts the singleton row and t
 request that lost a race fails on the primary key and answers `409`), deletes the token, and logs the admin in: the payload carries the
 access token and the refresh token goes into the cookie, as for a login (ADR-008). A rejected attempt does not consume the token.
 
-**Password policy** (the admin's, checked at setup by `checkPassword` of `@thedoctorweb_agency/qpanel-common/auth/credentials`, the one copy the resource service and the SPA share): at least 12
+**Password policy** (the admin's, checked at setup by `checkPassword` of `@axiumine/qpanel-common/auth/credentials`, the one copy the resource service and the SPA share): at least 12
 characters, at most 72 bytes of UTF-8 (bcrypt reads no further), at least three of the four classes (lower-case letters, upper-case
 letters, digits, anything else), and it must not contain the name part of the email address (when that has four or more
 characters). The email is stored trimmed and lower-case.
@@ -229,7 +229,7 @@ trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else
 The integration suite needs the real schema and a Redis cluster, so the job starts both, throwaway, for its own length:
 
 - **PostgreSQL 18.7** as a `services:` container (image pinned by digest). The schema is built from the private package
-  `@thedoctorweb_agency/qpanel-db-setup`, a devDependency of this service (`^0.1.0`; the runner host holds the read-only npm token for
+  `@thedoctorweb_agency/qpanel-db-setup`, a devDependency of this service (`^0.8.0`; the runner host holds the read-only npm token for
   the scope, and there is no token on GitHub): its `sql/bootstrap.sql` runs as the container's superuser with throwaway passwords, then
   `yarn qpanel-db-setup migrate up --test` applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`
   (`DATABASE_URL_TEST`). There is no hand copy of a table or a role in this repository. A new migration reaches CI after a release of

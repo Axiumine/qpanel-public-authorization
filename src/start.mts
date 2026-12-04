@@ -2,9 +2,9 @@ import { once } from 'node:events'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
-import { readKek, readKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
+import { readKek, readKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 
 import { createServer, ENDPOINT } from './app.mts'
 import { type Config, loadConfig } from './config.mts'

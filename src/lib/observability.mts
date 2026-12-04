@@ -1,7 +1,7 @@
 import type { EventEmitter } from 'node:events'
 
+import { buildSentryOptions } from '@axiumine/qpanel-common/observability/sentry'
 import type * as Sentry from '@sentry/node'
-import { buildSentryOptions } from '@thedoctorweb_agency/qpanel-common/observability/sentry'
 
 import { logUncaught } from './log.mts'
 

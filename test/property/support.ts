@@ -2,7 +2,7 @@
 // reached. Both answer only what a refused request asks for; anything else is a TypeError, which fails the property.
 import { randomUUID } from 'node:crypto'
 
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import {
   type CompiledQuery,
   DummyDriver,

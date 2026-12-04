@@ -1,6 +1,6 @@
-import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
-import { readKek, rotateKeygrip, seedKeygrip } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
+import { readKek, rotateKeygrip, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createServer } from '../../src/app.mts'
@@ -12,8 +12,8 @@ import { DATABASE_POOL_SIZE, reportPoolError, start } from '../../src/start.mts'
 vi.mock('../../src/redis.mts', () => ({ connectRedis: vi.fn() }))
 
 // The real `createDatabase`, watched: what the service asks of it is what a test of the values it passes can read.
-vi.mock('@thedoctorweb_agency/qpanel-common/db/createDatabase', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@thedoctorweb_agency/qpanel-common/db/createDatabase')>()
+vi.mock('@axiumine/qpanel-common/db/createDatabase', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@axiumine/qpanel-common/db/createDatabase')>()
 
   return { ...original, createDatabase: vi.fn(original.createDatabase) }
 })

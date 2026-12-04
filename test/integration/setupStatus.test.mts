@@ -1,4 +1,4 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 

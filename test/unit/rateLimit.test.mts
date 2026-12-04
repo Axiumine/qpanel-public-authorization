@@ -1,5 +1,5 @@
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
-import { RATE_LIMITS } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 import { describe, expect, it } from 'vitest'
 
 import type { AppDeps } from '../../src/deps.mts'

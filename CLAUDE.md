@@ -21,7 +21,7 @@ Workspace rules (git flow, secrets, gates, CI, auth model) are in `../../CLAUDE.
 |---|---|
 | change what it serves, an env variable, the setup-token flow or an audit action; run it | [`README.md`](./README.md) |
 | find where code lives; add a file or an import | [`docs/traps.md`](./docs/traps.md#layout) |
-| touch sessions, rate limits, one-shot tokens or Keygrip | `@thedoctorweb_agency/qpanel-common` `README.md` |
+| touch sessions, rate limits, one-shot tokens or Keygrip | `@axiumine/qpanel-common` `README.md` |
 | touch tables or Redis keys | `../../docs/data-model.md` |
 | write or change a test, or a test config | [`docs/traps.md`](./docs/traps.md#running-the-tests) |
 | touch the mutation gate, a pool size or a test connection | [`docs/traps.md`](./docs/traps.md#mutation-gate), README "Mutation gate" |

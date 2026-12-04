@@ -1,5 +1,5 @@
-import { createDatabase } from '@thedoctorweb_agency/qpanel-common/db/createDatabase'
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 import pg from 'pg'
 import { afterEach, beforeEach } from 'vitest'

@@ -1,6 +1,6 @@
-import type { KeygripReadStore } from '@thedoctorweb_agency/qpanel-common/session/keygrip'
-import type { OneShotStore } from '@thedoctorweb_agency/qpanel-common/session/oneShotTokens'
-import type { SessionStore } from '@thedoctorweb_agency/qpanel-common/session/sessionData'
+import type { KeygripReadStore } from '@axiumine/qpanel-common/session/keygrip'
+import type { OneShotStore } from '@axiumine/qpanel-common/session/oneShotTokens'
+import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 
 /**
  * Every Redis command this service issues, as the `qpanel-common` helpers declare them: sessions and their index, the

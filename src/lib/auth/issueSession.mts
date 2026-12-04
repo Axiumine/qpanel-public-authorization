@@ -1,6 +1,6 @@
 import { setLoginCookies } from '@axiumine/koa-utils/lib/setLoginCookies'
-import { createSession, REFRESH_TOKEN_PREFIX } from '@thedoctorweb_agency/qpanel-common/session/lifecycle'
-import { logoutSession } from '@thedoctorweb_agency/qpanel-common/session/revoke'
+import { createSession, REFRESH_TOKEN_PREFIX } from '@axiumine/qpanel-common/session/lifecycle'
+import { logoutSession } from '@axiumine/qpanel-common/session/revoke'
 
 import type { AppDeps } from '../../deps.mts'
 import type { GraphQLContext } from '../../graphQLPublic/context.mts'

@@ -1,6 +1,6 @@
 import { throwTooManyRequestsError } from '@axiumine/koa-utils/graphQL/throw/throwTooManyRequestsError'
-import { RateLimitError } from '@thedoctorweb_agency/qpanel-common/session/errors'
-import { assertUnderRateLimit, type RateLimitPolicy } from '@thedoctorweb_agency/qpanel-common/session/rateLimit'
+import { RateLimitError } from '@axiumine/qpanel-common/session/errors'
+import { assertUnderRateLimit, type RateLimitPolicy } from '@axiumine/qpanel-common/session/rateLimit'
 
 import type { AppDeps } from '../../deps.mts'
 

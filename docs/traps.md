@@ -72,7 +72,7 @@ changed. Do not drop it.
 ## Rules that belong to qpanel-common
 
 ⚠️ **Keygrip algorithm.** The Koa app signs and verifies cookies with `new Keygrip(keys, KEYGRIP_ALGORITHM)`, the constant of
-`@thedoctorweb_agency/qpanel-common/session/keygrip` (`'sha512'`), so the four services cannot disagree. Never spell the algorithm here.
+`@axiumine/qpanel-common/session/keygrip` (`'sha512'`), so the four services cannot disagree. Never spell the algorithm here.
 `test/support/cookies.mts` keeps the literal on purpose: it is the independent check that the cookie verifies the way the siblings do.
 
 ⚠️ **The email and password rules and the `email-confirm` limit are qpanel-common's** (0.3.0: `auth/credentials`, `RATE_LIMITS.emailConfirm`), shared with the

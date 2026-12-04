@@ -1,7 +1,7 @@
 // Property-based tests of the endpoint a stranger reaches: whatever the body, no server error; whatever the arguments, one
 // refusal that says nothing. The server is the real one, over a database and a Redis in memory. Left out of the mutation run
 // on purpose (vitest.mutation.config.mts).
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 

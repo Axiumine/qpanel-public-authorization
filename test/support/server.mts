@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import { createKeyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import type { Kysely } from 'kysely'
 
 import { createServer, ENDPOINT, type ServerHandles } from '../../src/app.mts'

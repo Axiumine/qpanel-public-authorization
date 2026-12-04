@@ -1,5 +1,5 @@
-import { normalizeEmail } from '@thedoctorweb_agency/qpanel-common/auth/credentials'
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
+import { normalizeEmail } from '@axiumine/qpanel-common/auth/credentials'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
 import type { Kysely } from 'kysely'
 
 import type { AppDeps } from '../../deps.mts'

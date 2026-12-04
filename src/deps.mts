@@ -1,5 +1,5 @@
-import type { Database } from '@thedoctorweb_agency/qpanel-common/db/schema'
-import type { Keyspace } from '@thedoctorweb_agency/qpanel-common/session/keyspace'
+import type { Database } from '@axiumine/qpanel-common/db/schema'
+import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
 import type { Kysely } from 'kysely'
 
 import type { PasswordHasher } from './lib/auth/password.mts'
