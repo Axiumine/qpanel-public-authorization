@@ -122,7 +122,7 @@ no test can tell apart gets a `// Stryker disable next-line` with the argument b
 - **`resolutions` pins `@graphql-tools/utils` to ^12.1.0**: `@apollo/server` 5.5.2 allows only `>=12.0.0 <12.0.2`, and 12.0.1 carries a HIGH
   advisory (CVE-2026-114604, trivy blocks the push). The Apollo suite passes on 12.1.0. Drop the pin once Apollo's range moves.
 - **CI builds the real schema** (README, "CI"): `gates.yml` starts PostgreSQL 18.7 and a three-master Redis cluster, runs `sql/bootstrap.sql` of the
-  devDependency `@thedoctorweb_agency/qpanel-db-setup` with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`, and runs `yarn test:cov`
+  devDependency `@axiumine/qpanel-db-setup` with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`, and runs `yarn test:cov`
   and `yarn test:mutation` in full, as the hooks do. There is no `test:unit`, no `test:mutation:ci` and no hand copy of the schema: never add one back.
   A new migration reaches CI by a release of qpanel-db-setup and a range bump here (Dependabot ignores the package). `gates.yml` is not
   byte-identical to the other packages' one; its Redis steps are qpanel-common's, so change them in step by hand.

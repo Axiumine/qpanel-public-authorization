@@ -228,9 +228,8 @@ trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else
 
 The integration suite needs the real schema and a Redis cluster, so the job starts both, throwaway, for its own length:
 
-- **PostgreSQL 18.7** as a `services:` container (image pinned by digest). The schema is built from the private package
-  `@thedoctorweb_agency/qpanel-db-setup`, a devDependency of this service (`^0.8.0`; the runner host holds the read-only npm token for
-  the scope, and there is no token on GitHub): its `sql/bootstrap.sql` runs as the container's superuser with throwaway passwords, then
+- **PostgreSQL 18.7** as a `services:` container (image pinned by digest). The schema is built from the public package
+  `@axiumine/qpanel-db-setup`, a devDependency of this service (`^0.9.0`; no npm token anywhere): its `sql/bootstrap.sql` runs as the container's superuser with throwaway passwords, then
   `yarn qpanel-db-setup migrate up --test` applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`
   (`DATABASE_URL_TEST`). There is no hand copy of a table or a role in this repository. A new migration reaches CI after a release of
   `qpanel-db-setup` and a range bump here (Dependabot ignores the package, as it ignores `qpanel-common`).

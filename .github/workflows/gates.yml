@@ -3,10 +3,8 @@
 #
 # ⚠️ Every job of every workflow runs on the owner's self-hosted runners and never on a
 # GitHub-hosted image: `runs-on: [self-hosted, Linux, X64]`. The runners never use the
-# LAN: they install straight from npmjs.org, and the read-only npm token that lets
-# Yarn fetch the private @thedoctorweb_agency/qpanel-db-setup lives in the runner user's
-# home Yarn config, on the runner host. Nothing about it is in this file, and this file
-# references no secret.
+# LAN: they install straight from npmjs.org, with no token: every qPanel package is public
+# (parent ADR-045, ADR-048). This file references no secret.
 #
 # ⚠️ The job id and name `gates` must not be renamed: a branch protection rule, the day
 # the plan allows one, refers to it by that exact string.
@@ -30,8 +28,8 @@
 # are those of its `redis/bootstrap-acl.sh`: keep them in step by hand. Docker is allowed in CI for exactly this (throwaway test
 # datastores). Every password below is a throwaway one, made up for datastores that exist for the length of this job.
 #
-# ⚠️ The PostgreSQL side is the real schema, built from the private package `@thedoctorweb_agency/qpanel-db-setup`, a devDependency of
-# this service (the runner holds the read-only npm token of the scope, and no GitHub credential for another repository): its
+# ⚠️ The PostgreSQL side is the real schema, built from the package `@axiumine/qpanel-db-setup`, a devDependency of
+# this service (public, so no npm token; and the runner holds no GitHub credential for another repository): its
 # `sql/bootstrap.sql` runs as the container's superuser with throwaway passwords, then its bin applies every migration as
 # `qpanel_test_migrator`. There is no hand copy of a table or a role in this repository. A new migration reaches this job after a
 # release of that package and a range bump here, like `qpanel-common`.
@@ -171,7 +169,7 @@ jobs:
       - name: Bootstrap PostgreSQL (sql/bootstrap.sql -v env=test)
         if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: >-
-          docker exec -i ${{ job.services.postgres.id }} psql -U postgres -v ON_ERROR_STOP=1 -v env=test -v migrator_password="$CI_MIGRATOR_PASSWORD" -v app_password="$CI_APP_PASSWORD" -f - < node_modules/@thedoctorweb_agency/qpanel-db-setup/sql/bootstrap.sql
+          docker exec -i ${{ job.services.postgres.id }} psql -U postgres -v ON_ERROR_STOP=1 -v env=test -v migrator_password="$CI_MIGRATOR_PASSWORD" -v app_password="$CI_APP_PASSWORD" -f - < node_modules/@axiumine/qpanel-db-setup/sql/bootstrap.sql
 
       # The two URLs for every step below: the migrator's, for the migrations, and the app role's, which the integration tests and
       # Stryker read from the environment. The published port is only known here.
