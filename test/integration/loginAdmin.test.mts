@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 
 import { ADMIN_ID, type Database } from '@axiumine/qpanel-common/db/schema'
-import { assertUnderRateLimit, RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
+import { networkIdentity, pairIdentity, RATE_LIMITS, recordRateLimitHit } from '@axiumine/qpanel-common/session/rateLimit'
 import { readAccessSession, readSessionHash } from '@axiumine/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,12 +13,14 @@ import { parseSetCookies, verifiedRefreshToken } from '../support/cookies.mts'
 import { openTestDatabase, useEmptyAdminTable } from '../support/db.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
 import { createTestDeps, listenTestServer, postGraphQL, type TestServer } from '../support/server.mts'
+import { OTHER_SIGNER, rawHash, TEST_SIGNER, TEST_VERIFIER, unsealed } from '../support/sessionKeys.mts'
 
 const LOGIN = `mutation Login($email: String!, $password: String!, $rememberMe: Boolean) {
   loginAdmin(email: $email, password: $password, rememberMe: $rememberMe) { accessToken }
 }`
 const PASSWORD = 'Tr0ub4dor&3xyz'
 const GENERIC = 'Invalid email or password.'
+const TOO_MANY = 'Too many attempts. Try again later.'
 
 // A new admin email for every test: the per-email rate limit counts an address for an hour, across the tests of the file.
 let adminEmail = ''
@@ -129,6 +131,30 @@ describe('loginAdmin with the right credentials', () => {
     const response = await login(newTestClient('login-case'), { email: `  ${adminEmail.toUpperCase()} ` })
 
     expect(response.status).toBe(200)
+  })
+
+  it('stores both session hashes signed: the public key opens them, no other key does, and neither opens at the other key', async () => {
+    const response = await login(newTestClient('login-signed'))
+    const { accessToken } = response.body.data.loginAdmin as { accessToken: string }
+    const refreshToken = verifiedRefreshToken(parseSetCookies(response.headers), deps.keygripKeys)
+    const accessKey = deps.keys.session(`access:${accessToken}`)
+    const refreshKey = deps.keys.session(`refresh:${String(refreshToken)}`)
+
+    for (const [key, elsewhere] of [
+      [accessKey, refreshKey],
+      [refreshKey, accessKey]
+    ] as const) {
+      const stored = await rawHash(run.cluster, key)
+      const fields = await unsealed(run.cluster, key)
+
+      expect(stored['sig']).toMatch(/^[0-9a-f]{128}$/)
+      expect(fields['adminId']).toBe(ADMIN_ID)
+      expect(fields['sig']).toBeUndefined()
+      // A service that holds only SESSION_VERIFY_KEY reads it; a hash signed by another key, or copied to another key, is no session.
+      expect(TEST_VERIFIER.open(key, stored)).toEqual(fields)
+      expect(OTHER_SIGNER.open(key, stored)).toEqual({})
+      expect(TEST_SIGNER.open(elsewhere, stored)).toEqual({})
+    }
   })
 
   it('opens a session of its own every time, and each one is readable', async () => {
@@ -246,7 +272,7 @@ describe('loginAdmin with credentials that are wrong', () => {
     const response = await login(newTestClient('login-db-down'))
 
     expect(response.status).toBe(500)
-    expect(JSON.stringify(response.body)).not.toContain('192.168')
+    expect(JSON.stringify(response.body)).not.toContain('192.0.2.201')
   })
 })
 
@@ -323,24 +349,44 @@ describe('loginAdmin while the credentials change under it', () => {
 
     expect(response.status).toBe(500)
     expect(response.headers.getSetCookie()).toEqual([])
-    expect(JSON.stringify(response.body)).not.toContain('192.168')
+    expect(JSON.stringify(response.body)).not.toContain('192.0.2.201')
     expect(await indexedSessions()).toEqual(before)
     expect(await sessionKeysSince(keysBefore)).toEqual({ written: 2, alive: 0 })
   })
 })
 
 describe('loginAdmin and its limits', () => {
+  /** The counter a limit keeps for `identity`: a number as text, or `null` when nothing is counted. */
+  async function counter(policy: { bucket: string }, identity: string): Promise<unknown> {
+    return await run.cluster.get(deps.keys.rateLimit(policy.bucket, identity))
+  }
+
+  /** The failed logins of one email from the network of one client (`loginFailure`). */
+  function failuresOf(email: string, client: TestClient): Promise<unknown> {
+    return counter(RATE_LIMITS.loginFailure, pairIdentity(email, networkIdentity(client.ip)))
+  }
+
+  /** `times` logins with a wrong password, every one answered 401: the limits have not refused yet. */
+  async function failTimes(client: TestClient, times: number, email: string = adminEmail): Promise<void> {
+    for (let attempt = 0; attempt < times; attempt++) {
+      expect((await login(client, { email, password: 'wrong' })).status).toBe(401)
+    }
+  }
+
+  const strangerEmail = () => `stranger-${randomUUID()}@example.com`
+
   it('refuses the twenty-first attempt of one address in 15 minutes, with no password comparison and no audit event', async () => {
     const client = newTestClient('login-limit-ip')
+    // A made-up email each time: the failures of one email from one network have a limit of their own, below.
     for (let attempt = 0; attempt < RATE_LIMITS.loginIp.limit; attempt++) {
-      expect((await login(client, { password: 'wrong' })).status).toBe(401)
+      expect((await login(client, { email: strangerEmail(), password: 'wrong' })).status).toBe(401)
     }
     const verify = vi.spyOn(deps.passwords, 'verify')
 
     const refused = await login(client)
 
     expect(refused.status).toBe(429)
-    expect(refused.body.errors[0].extensions.description).toBe('Too many attempts. Try again later.')
+    expect(refused.body.errors[0].extensions.description).toBe(TOO_MANY)
     expect(verify).not.toHaveBeenCalled()
     expect(await auditEventsFor(db, client.userAgent)).toHaveLength(RATE_LIMITS.loginIp.limit)
     // The right password does not help once the limit is spent, and another address is not affected.
@@ -348,43 +394,162 @@ describe('loginAdmin and its limits', () => {
     expect((await login(newTestClient('login-limit-ip-other'))).status).toBe(200)
   })
 
-  it('refuses the fifty-first attempt on one email in an hour, from whatever address, and counts the email in any case and trimmed', async () => {
-    for (let attempt = 0; attempt < RATE_LIMITS.loginEmail.limit; attempt++) {
-      const email = [adminEmail, adminEmail.toUpperCase(), `  ${adminEmail} `][attempt % 3] ?? adminEmail
-      expect((await login(newTestClient('login-limit-email'), { email, password: 'wrong' })).status).toBe(401)
-    }
+  it('counts the attempts that succeed, too', async () => {
+    const client = newTestClient('login-limit-success')
+    for (let attempt = 0; attempt < RATE_LIMITS.loginIp.limit; attempt++) expect((await login(client)).status).toBe(200)
 
-    const refused = await login(newTestClient('login-limit-email-last'))
+    expect((await login(client)).status).toBe(429)
+  })
+
+  it('refuses the eleventh failed login of one email from one network before any password comparison, and audits nothing', async () => {
+    const client = newTestClient('login-limit-failure')
+    await failTimes(client, RATE_LIMITS.loginFailure.limit)
+    const verify = vi.spyOn(deps.passwords, 'verify')
+
+    const refused = await login(client, { password: 'wrong' })
 
     expect(refused.status).toBe(429)
-    // Another email is not affected by it.
-    expect(
-      (await login(newTestClient('login-limit-email-other'), { email: 'other@example.com', password: 'wrong' })).status
-    ).toBe(401)
+    expect(refused.body.errors[0].extensions.description).toBe(TOO_MANY)
+    expect(refused.headers.getSetCookie()).toEqual([])
+    expect(verify).not.toHaveBeenCalled()
+    expect(await auditEventsFor(db, client.userAgent)).toHaveLength(RATE_LIMITS.loginFailure.limit)
+    // The right password does not help, and a refusal counts nothing: the counter stays where it was.
+    expect((await login(client)).status).toBe(429)
+    expect(verify).not.toHaveBeenCalled()
+    expect(await failuresOf(adminEmail, client)).toBe(String(RATE_LIMITS.loginFailure.limit))
+  })
+
+  it('leaves another network alone: the failures of one are not the failures of the other', async () => {
+    const spent = newTestClient('login-limit-network-spent')
+    await failTimes(spent, RATE_LIMITS.loginFailure.limit)
+
+    const other = await login(newTestClient('login-limit-network-other'))
+
+    expect(other.status).toBe(200)
+    expect((await login(spent)).status).toBe(429)
+  })
+
+  it('counts an IPv6 client by its /64: two addresses of one network share the counter, another network does not', async () => {
+    // The documentation range, with a /64 of its own for this test: 2001:db8:<a>:<b>::/64.
+    const group = () => randomInt(0x10000).toString(16)
+    const network = `2001:db8:${group()}:${group()}`
+    const first = newTestClient('login-limit-v6-first', `${network}::1`)
+    const second = newTestClient('login-limit-v6-second', `${network}:1:2:3:4`)
+    await failTimes(first, RATE_LIMITS.loginFailure.limit)
+
+    const sameNetwork = await login(second)
+    const otherNetwork = await login(newTestClient('login-limit-v6-other', `2001:db8:${group()}:${group()}::1`))
+
+    expect(sameNetwork.status).toBe(429)
+    expect(otherNetwork.status).toBe(200)
+  })
+
+  it('refuses every login of an email once 300 failures of it are counted, from any network, and spares another email', async () => {
+    await Promise.all(
+      Array.from({ length: RATE_LIMITS.loginGlobal.limit }, () =>
+        recordRateLimitHit(run.cluster, deps.keys, RATE_LIMITS.loginGlobal, adminEmail)
+      )
+    )
+    const verify = vi.spyOn(deps.passwords, 'verify')
+    const wrong = newTestClient('login-limit-global-wrong')
+
+    const refused = await login(wrong, { password: 'wrong' })
+
+    expect(refused.status).toBe(429)
+    expect(refused.body.errors[0].extensions.description).toBe(TOO_MANY)
+    expect(await auditEventsFor(db, wrong.userAgent)).toEqual([])
+    // A network that never failed, with the right password, is refused as well: the ceiling is read before the password.
+    expect((await login(newTestClient('login-limit-global-right'))).status).toBe(429)
+    expect(verify).not.toHaveBeenCalled()
+    expect((await login(newTestClient('login-limit-global-other'), { email: strangerEmail(), password: 'wrong' })).status).toBe(
+      401
+    )
+  })
+
+  it('counts a failed login under the email and the network, and under the email alone, trimmed and in lower case', async () => {
+    const client = newTestClient('login-limit-count')
+    const stranger = strangerEmail()
+    expect((await login(client, { email: `  ${adminEmail.toUpperCase()} `, password: 'wrong' })).status).toBe(401)
+    expect((await login(client, { password: 'wrong' })).status).toBe(401)
+    expect((await login(client, { email: stranger, password: 'wrong' })).status).toBe(401)
+
+    expect(await failuresOf(adminEmail, client)).toBe('2')
+    expect(await counter(RATE_LIMITS.loginGlobal, adminEmail)).toBe('2')
+    // What was typed is counted whoever it is, so the limit says nothing about which email is the admin's.
+    expect(await failuresOf(stranger, client)).toBe('1')
+    expect(await counter(RATE_LIMITS.loginGlobal, stranger)).toBe('1')
+    // Each counter lives for its window and no longer.
+    const failureTtl = await run.cluster.ttl(
+      deps.keys.rateLimit(RATE_LIMITS.loginFailure.bucket, pairIdentity(adminEmail, networkIdentity(client.ip)))
+    )
+    const globalTtl = await run.cluster.ttl(deps.keys.rateLimit(RATE_LIMITS.loginGlobal.bucket, adminEmail))
+    expect(failureTtl).toBeGreaterThan(0)
+    expect(failureTtl).toBeLessThanOrEqual(RATE_LIMITS.loginFailure.windowSeconds)
+    expect(globalTtl).toBeGreaterThan(0)
+    expect(globalTtl).toBeLessThanOrEqual(RATE_LIMITS.loginGlobal.windowSeconds)
+  })
+
+  it('counts nothing for a login that succeeds', async () => {
+    const client = newTestClient('login-limit-no-count')
+
+    expect((await login(client)).status).toBe(200)
+
+    expect(await failuresOf(adminEmail, client)).toBeNull()
+    expect(await counter(RATE_LIMITS.loginGlobal, adminEmail)).toBeNull()
+  })
+
+  it('forgives the failures of the email on that network after a success, not those of another email, and keeps the slow count', async () => {
+    const client = newTestClient('login-limit-forgive')
+    const bystander = strangerEmail()
+    await failTimes(client, 3)
+    await failTimes(client, 2, bystander)
+
+    expect((await login(client)).status).toBe(200)
+
+    expect(await failuresOf(adminEmail, client)).toBeNull()
+    expect(await failuresOf(bystander, client)).toBe('2')
+    expect(await counter(RATE_LIMITS.loginGlobal, adminEmail)).toBe('3')
+  })
+
+  it('gives the whole allowance back after a success: nine failures, the right password, nine more, none refused', async () => {
+    const client = newTestClient('login-limit-allowance')
+    await failTimes(client, RATE_LIMITS.loginFailure.limit - 1)
+    expect((await login(client)).status).toBe(200)
+
+    await failTimes(client, RATE_LIMITS.loginFailure.limit - 1)
+
+    expect(await failuresOf(adminEmail, client)).toBe(String(RATE_LIMITS.loginFailure.limit - 1))
+  })
+
+  it("refuses an email that is not the admin's exactly as the admin's, so the limit does not tell them apart", async () => {
+    const adminClient = newTestClient('login-limit-same-admin')
+    const strangerClient = newTestClient('login-limit-same-stranger')
+    const stranger = strangerEmail()
+    await failTimes(adminClient, RATE_LIMITS.loginFailure.limit)
+    await failTimes(strangerClient, RATE_LIMITS.loginFailure.limit, stranger)
+
+    const forAdmin = await login(adminClient, { password: 'wrong' })
+    const forStranger = await login(strangerClient, { email: stranger, password: 'wrong' })
+
+    expect(forStranger.status).toBe(429)
+    expect(forStranger.status).toBe(forAdmin.status)
+    expect(forStranger.body).toEqual(forAdmin.body)
+    expect(forStranger.headers.getSetCookie()).toEqual(forAdmin.headers.getSetCookie())
   })
 
   it('counts an email by its lower-case form: two addresses that only share an upper-case form do not share a counter', async () => {
     // `ß` is `SS` in upper case, so folding to upper case would put these two addresses in one bucket; lower-casing keeps them apart.
     const id = randomUUID()
     const spent = `strasse-${id}@example.com`
-    for (let attempt = 0; attempt < RATE_LIMITS.loginEmail.limit; attempt++) {
-      await assertUnderRateLimit(run.cluster, deps.keys, RATE_LIMITS.loginEmail, spent)
+    const client = newTestClient('login-limit-folded')
+    for (let hit = 0; hit < RATE_LIMITS.loginFailure.limit; hit++) {
+      await recordRateLimitHit(run.cluster, deps.keys, RATE_LIMITS.loginFailure, pairIdentity(spent, networkIdentity(client.ip)))
     }
 
-    const sameAddress = await login(newTestClient('login-limit-folded-same'), { email: spent.toUpperCase(), password: 'wrong' })
-    const otherAddress = await login(newTestClient('login-limit-folded-other'), {
-      email: `stra\u00dfe-${id}@example.com`,
-      password: 'wrong'
-    })
+    const sameAddress = await login(client, { email: ` ${spent.toUpperCase()} `, password: 'wrong' })
+    const otherAddress = await login(client, { email: `straße-${id}@example.com`, password: 'wrong' })
 
     expect(sameAddress.status).toBe(429)
     expect(otherAddress.status).toBe(401)
-  })
-
-  it('counts the attempts that succeed, too', async () => {
-    const client = newTestClient('login-limit-success')
-    for (let attempt = 0; attempt < RATE_LIMITS.loginIp.limit; attempt++) expect((await login(client)).status).toBe(200)
-
-    expect((await login(client)).status).toBe(429)
   })
 })

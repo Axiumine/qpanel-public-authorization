@@ -371,7 +371,7 @@ describe('with the real SDK', () => {
   it('sends an error that reaches the Koa app only when its status is a server error', async () => {
     const { app, apollo } = await createServer({
       keygripKeys: ['made-up'],
-      production: true,
+      introspection: false,
       trustProxy: false
     } as unknown as AppDeps)
     const earlier = (await sentEvents()).length

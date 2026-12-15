@@ -15,7 +15,7 @@ Part of the [qPanel workspace](../../README.md); the architecture and the auth m
 
 GraphQL is POST-only, with Apollo's `csrfPrevention` on: a request must carry a content type that forces a CORS preflight
 (`application/json` does). There are no CSRF tokens (the refresh cookie is `SameSite=Strict`). Introspection and schema hints in errors
-are off when `NODE_ENV=production`.
+are on only when `NODE_ENV` is `development` or `test`. An operation has **one root field** (an alias would run a login, a query or a bcrypt again) and at most 100 selections.
 
 | Operation | Public | What |
 |---|---|---|
@@ -145,7 +145,7 @@ repo's own `.env`, found by walking up from the working directory, and never ove
 |---|---|---|
 | `PORT` | yes | port to listen on (4141); `0` asks the system for a free one |
 | `HOST` | no | address to listen on, `127.0.0.1` by default: nginx, on the same host, reaches it |
-| `NODE_ENV` | no | `production` turns introspection and schema hints off |
+| `NODE_ENV` | no | introspection and schema hints are on only for `development` and `test`; any other value, or none, turns them off |
 | `TRUST_PROXY` | no | `1` behind nginx: the client address is the last `X-Forwarded-For` entry. `0` or unset otherwise |
 | `DATABASE_URL` | yes | PostgreSQL as `qpanel_<env>_app` (data access, no DDL) |
 | `REDIS_IS_CLUSTER` | yes | must be `1`: qPanel talks to a Redis cluster only |
@@ -153,6 +153,8 @@ repo's own `.env`, found by walking up from the working directory, and never ove
 | `REDIS_USERNAME`, `REDIS_PASSWORD` | yes | the environment's ACL user (`qpanel_dev`, `qpanel_staging`, `qpanel_prod`) |
 | `REDIS_KEY` | yes | the key prefix, the user plus a colon (`qpanel_dev:`) |
 | `KEYGRIP_KEK` | yes | base64 of the 32-byte key that wraps the cookie-signing keys in Redis |
+| `SESSION_SIGNING_KEY` | yes | base64 of 32 random bytes: signs every session this service creates at login (ADR-053). A secret held by this service and the refresh service only |
+| `SESSION_VERIFY_KEY` | no | the public key of that signing key; when set and wrong, the service refuses to start (the resource and logout services need it) |
 | `DSN` | no | the Sentry DSN (see "Error reporting"); empty or absent, Sentry is not started |
 
 A missing or malformed variable stops the boot with a message that names it and never quotes a value.

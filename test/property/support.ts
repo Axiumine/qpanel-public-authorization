@@ -16,6 +16,7 @@ import {
 import { createServer } from '../../src/app.mts'
 import type { AppDeps } from '../../src/deps.mts'
 import { createPasswordHasher } from '../../src/lib/auth/password.mts'
+import { TEST_SIGNER } from '../support/sessionKeys.mts'
 
 /** The cheapest cost bcrypt takes: the comparison is real, the time is not. */
 export const ROUNDS = 4
@@ -77,10 +78,10 @@ export function makeWorld({ admin, stored = {} }: { admin?: AdminRow; stored?: R
   const deps = {
     db,
     redis,
-    keys: createKeyspace(PREFIX),
+    keys: createKeyspace(PREFIX, TEST_SIGNER),
     keygripKeys: [randomUUID()],
     passwords: createPasswordHasher(ROUNDS),
-    production: true,
+    introspection: false,
     trustProxy: false
   } as unknown as AppDeps
 

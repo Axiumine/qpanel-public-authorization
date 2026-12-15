@@ -7,7 +7,9 @@ import { buildSchema } from '../../src/graphQLPublic/schema.mts'
 // API is a change to this text, so it is read in review. (It also pins what no behaviour test would notice, like a description.)
 const EXPECTED = [
   'type Query {',
-  '  """Whether the admin account exists yet."""',
+  '  """',
+  '  Whether the admin account exists yet. Limited per client network (60 a minute): the login page asks once a load.',
+  '  """',
   '  setupStatus: SetupStatus!',
   '}',
   '',

@@ -21,9 +21,9 @@ describe('healthResponse', () => {
 
 describe('normalizeIp', () => {
   it.each([
-    ['an IPv4 address', '192.168.100.7', '192.168.100.7'],
+    ['an IPv4 address', '192.0.2.7', '192.0.2.7'],
     ['an IPv6 address', '2001:db8::1', '2001:db8::1'],
-    ['an IPv4-mapped IPv6 address', '::ffff:192.168.100.7', '192.168.100.7'],
+    ['an IPv4-mapped IPv6 address', '::ffff:192.0.2.7', '192.0.2.7'],
     ['an upper-case IPv4-mapped IPv6 address', '::FFFF:10.0.0.1', '10.0.0.1'],
     ['an IPv6 address with a zone id', 'fe80::1%eth0', 'fe80::1'],
     ['an IPv6 address with an empty zone id', 'fe80::1%', 'fe80::1'],
@@ -76,6 +76,12 @@ describe('errorStatus', () => {
     ['a status below 400', { status: 399 }],
     ['a status above 599', { status: 600 }],
     ['a status that is not a number', { status: '400' }],
+    // `res.statusCode = 450.5` throws a RangeError, and `STATUS_CODES` has no name for it.
+    ['a status with a fraction', { status: 450.5 }],
+    ['a status that is NaN', { status: Number.NaN }],
+    ['a status that is infinite', { status: Number.POSITIVE_INFINITY }],
+    ['a status just above 400 that is not whole', { status: 400.0001 }],
+    ['a status just below 599 that is not whole', { status: 598.9999 }],
     ['an error with no status', new Error('boom')],
     ['null', null],
     ['undefined', undefined],

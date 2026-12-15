@@ -6,14 +6,17 @@ import { writeAuditEvent } from '../audit/writeAuditEvent.mts'
 import type { ClientInfo } from '../http/client.mts'
 
 /**
- * A pending change applies only to the row it was requested for: the same password, and the old address, or already the new one
- * (the second opening of a link that finishes a change whose sessions or token were left behind). A password changed since, or an
- * address changed to a third one, ends the link.
+ * A pending change applies only to the row it was requested for: the same password, and the row as it was (`updated_at`) with the old
+ * address, or already the new one (the second opening of a link that finishes a change whose sessions or token were left behind). A
+ * password changed since, or an address changed to a third one, ends the link, and so does **an address that went away and came back**
+ * (S-17): a link for A to X would apply again once the admin went A, B, A, because the row says A again, but the row was written
+ * twice meanwhile and `updated_at` says so.
  */
-function stillApplies(row: { email: string; passwordChangedAt: Date }, change: PendingEmailChange): boolean {
+function stillApplies(row: { email: string; passwordChangedAt: Date; updatedAt: Date }, change: PendingEmailChange): boolean {
   return (
     row.passwordChangedAt.getTime() === change.passwordChangedAt.getTime() &&
-    (row.email === change.oldEmail || row.email === change.newEmail)
+    ((row.email === change.oldEmail && row.updatedAt.getTime() === change.adminUpdatedAt.getTime()) ||
+      row.email === change.newEmail)
   )
 }
 
@@ -33,7 +36,7 @@ export async function changeAdminEmail(
   return await db.transaction().execute(async (trx) => {
     const current = await trx
       .selectFrom('admin')
-      .select(['email', 'passwordChangedAt'])
+      .select(['email', 'passwordChangedAt', 'updatedAt'])
       .where('id', '=', Number(ADMIN_ID))
       .forUpdate()
       .executeTakeFirst()

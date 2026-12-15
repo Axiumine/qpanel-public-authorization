@@ -1,11 +1,11 @@
 import { throwUnauthorizedError } from '@axiumine/koa-utils/graphQL/throw/throwUnauthorizedError'
-import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
+import { clearRateLimit, networkIdentity, pairIdentity, RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 import { GraphQLBoolean, GraphQLNonNull, GraphQLString } from 'graphql'
 
 import { writeAuditEvent } from '../../../lib/audit/writeAuditEvent.mts'
 import { authenticate, credentialsStillCurrent } from '../../../lib/auth/authenticate.mts'
 import { issueSession } from '../../../lib/auth/issueSession.mts'
-import { enforceRateLimit } from '../../../lib/graphql/rateLimit.mts'
+import { enforceBelowLimit, enforceRateLimit, recordFailure } from '../../../lib/graphql/rateLimit.mts'
 import { resolver } from '../../../lib/graphql/resolver.mts'
 import { rateLimitIdentity } from '../../../lib/http/client.mts'
 import { LoginPayloadType } from '../types/LoginPayloadType.mts'
@@ -20,9 +20,12 @@ interface LoginAdminArgs {
 }
 
 /**
- * Logs the admin in. In this order: the two rate limits (per address and per email, counted before the password is looked at, so
- * a refused caller costs two Redis increments and no bcrypt), one bcrypt comparison whatever the email (`authenticate`), the audit
- * event, and only then the session. A failure is `401` with one message for an unknown email and a wrong password alike, and is
+ * Logs the admin in. In this order: the rate limits (ADR-049), one bcrypt comparison whatever the email (`authenticate`), the audit
+ * event, and only then the session. The limits are read before the password is looked at, so a refused caller costs Redis reads and no
+ * bcrypt: every attempt counts per client **network** (`loginIp`: an IPv6 address as its /64), and the **failed** ones count per email
+ * and network together (`loginFailure`) and per email from everywhere (`loginGlobal`, a slow ceiling). One LAN host that knows the
+ * admin's email can therefore lock out only itself: the admin's own network has a counter of its own, which a success clears.
+ * Read, compare, record is not atomic: a burst reads the same count, and `loginIp` is what bounds the work it can cause. A failure is `401` with one message for an unknown email and a wrong password alike, and is
  * audited as `login_failed`: with the address and the user agent of the caller, the email only when it is the admin's, never
  * the password. A request the rate limit refuses writes no audit event: the append-only table would otherwise be the cheapest way
  * to fill the disk.
@@ -44,12 +47,19 @@ export const loginAdmin = {
     }
   },
   resolve: resolver(async (args: LoginAdminArgs, { deps, client, cookies }) => {
-    await enforceRateLimit(deps, RATE_LIMITS.loginIp, rateLimitIdentity(client))
-    await enforceRateLimit(deps, RATE_LIMITS.loginEmail, args.email.trim().toLowerCase())
+    const network = networkIdentity(rateLimitIdentity(client))
+    const email = args.email.trim().toLowerCase()
+    const failures = pairIdentity(email, network)
+
+    await enforceRateLimit(deps, RATE_LIMITS.loginIp, network)
+    await enforceBelowLimit(deps, RATE_LIMITS.loginFailure, failures)
+    await enforceBelowLimit(deps, RATE_LIMITS.loginGlobal, email)
 
     const result = await authenticate(deps, args.email, args.password)
 
     if (result.outcome !== 'authenticated') {
+      await recordFailure(deps, RATE_LIMITS.loginFailure, failures)
+      await recordFailure(deps, RATE_LIMITS.loginGlobal, email)
       await writeAuditEvent(deps.db, {
         action: 'login_failed',
         entityType: result.outcome === 'wrong_password' ? 'admin' : null,
@@ -63,6 +73,9 @@ export const loginAdmin = {
 
       return throwUnauthorizedError(INVALID_CREDENTIALS_MESSAGE)
     }
+
+    // The failures of this email from this network are forgiven; the slow ceiling per email keeps counting.
+    await clearRateLimit(deps.redis, deps.keys, RATE_LIMITS.loginFailure, failures)
 
     const rememberMe = args.rememberMe === true
     await writeAuditEvent(deps.db, {

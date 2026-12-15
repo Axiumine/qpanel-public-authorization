@@ -12,6 +12,7 @@ import bodyParser from 'koa-bodyparser'
 import type { AppDeps } from './deps.mts'
 import { createContext, type GraphQLContext } from './graphQLPublic/context.mts'
 import { buildSchema } from './graphQLPublic/schema.mts'
+import { singleRootField } from './graphQLPublic/singleRootField.mts'
 import { healthResponse } from './health.mts'
 import { errorBody, errorStatus } from './lib/http/errors.mts'
 import { logError } from './lib/log.mts'
@@ -21,6 +22,13 @@ export const ENDPOINT = '/public-authorization'
 
 /** The largest request body: a GraphQL request of this service is a few hundred bytes. */
 const BODY_LIMIT = '100kb'
+
+/**
+ * The most selections one operation may make, a fragment's counted every time it is spread. The largest operation here makes a
+ * dozen. An operation also has one root field (`singleRootField`): an alias runs a query or a login again, and each run is a
+ * database read or a bcrypt.
+ */
+export const MAX_RECURSIVE_SELECTIONS = 100
 
 export interface ServerHandles {
   readonly app: Koa
@@ -51,9 +59,11 @@ export async function createServer(deps: AppDeps): Promise<ServerHandles> {
     schema: buildSchema(),
     plugins: [ApolloServerPluginDrainHttpServer({ httpServer })],
     csrfPrevention: true,
-    introspection: !deps.production,
-    hideSchemaDetailsFromClientErrors: deps.production,
+    introspection: deps.introspection,
+    hideSchemaDetailsFromClientErrors: !deps.introspection,
     includeStacktraceInErrorResponses: false,
+    maxRecursiveSelections: MAX_RECURSIVE_SELECTIONS,
+    validationRules: [singleRootField],
     // The process lifecycle is src/index.mts's: Apollo's own SIGINT/SIGTERM handlers would stop the server a second time behind
     // its back (a stop that never answers, so the pool and Redis are never closed) and raise the signal again.
     stopOnTerminationSignals: false

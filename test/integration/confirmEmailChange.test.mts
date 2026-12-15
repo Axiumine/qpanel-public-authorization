@@ -62,16 +62,20 @@ async function adminEmail(): Promise<string | undefined> {
   return (await db.selectFrom('admin').select('email').executeTakeFirst())?.email
 }
 
-/** A token as the resource service issues it: for the admin row as it is now, to `newEmail`. */
+/** A token as the resource service issues it: for the admin row as it is now (its password and its `updatedAt`), to `newEmail`. */
 async function issueToken(newEmail: string = NEW_EMAIL): Promise<string> {
-  const row = await db.selectFrom('admin').select(['email', 'passwordChangedAt']).executeTakeFirstOrThrow()
+  const row = await db.selectFrom('admin').select(['email', 'passwordChangedAt', 'updatedAt']).executeTakeFirstOrThrow()
 
   return await issueEmailChangeToken(run.cluster, deps.keys, {
     newEmail,
     oldEmail: row.email,
-    passwordChangedAt: row.passwordChangedAt
+    passwordChangedAt: row.passwordChangedAt,
+    adminUpdatedAt: row.updatedAt
   })
 }
+
+/** Lets a millisecond pass at least twice over: `updated_at` is `now()` of the statement, and a JavaScript date has milliseconds only. */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 20))
 
 /** The address a pending token would give the admin, `undefined` once the token is gone. */
 async function pendingEmail(token: string): Promise<string | undefined> {
@@ -255,6 +259,65 @@ describe('confirmEmailChange with a link the admin row has moved past', () => {
     expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
     expect(await db.selectFrom('admin').selectAll().executeTakeFirstOrThrow()).toStrictEqual(before)
     expect(await readAccessSession(run.cluster, deps.keys, `access:${session.accessToken}`)).toBeDefined()
+    expect(await auditEventsFor(db, client.userAgent)).toEqual([])
+  })
+})
+
+// S-17: the row's `email` alone cannot tell "still the address the link was asked against" from "that address again, after two more changes".
+describe('confirmEmailChange with a link whose admin row was written since', () => {
+  it('answers the usual 400 when the address went away and came back, changes nothing and keeps the link stored', async () => {
+    const client = newTestClient('confirm-there-and-back')
+    const token = await issueToken()
+    const session = await openSession()
+    const issued = await db.selectFrom('admin').selectAll().executeTakeFirstOrThrow()
+    await pause()
+    await db.updateTable('admin').set({ email: 'away@example.com' }).execute()
+    await pause()
+    await db.updateTable('admin').set({ email: oldEmail }).execute()
+    const before = await db.selectFrom('admin').selectAll().executeTakeFirstOrThrow()
+    // What the link was asked against, bar one thing: the address and the password are the same, and only the row's `updatedAt` moved.
+    expect(before.email).toBe(issued.email)
+    expect(before.passwordChangedAt).toEqual(issued.passwordChangedAt)
+    expect(before.updatedAt.getTime()).toBeGreaterThan(issued.updatedAt.getTime())
+
+    const response = await confirm(client, token)
+
+    expect(response.status).toBe(400)
+    expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
+    expect(await db.selectFrom('admin').selectAll().executeTakeFirstOrThrow()).toStrictEqual(before)
+    expect(await readAccessSession(run.cluster, deps.keys, `access:${session.accessToken}`)).toBeDefined()
+    expect(await auditEventsFor(db, client.userAgent)).toEqual([])
+    // A refusal consumes nothing: the token is deleted last, after the row changed, and the row did not.
+    expect(await pendingEmail(token)).toBe(NEW_EMAIL)
+  })
+
+  it('applies a link whose admin row has not been written since, for the old address as it stood', async () => {
+    const client = newTestClient('confirm-untouched')
+    const token = await issueToken()
+
+    const response = await confirm(client, token)
+
+    expect(response.body).toEqual({ data: { confirmEmailChange: true } })
+    expect(await adminEmail()).toBe(NEW_EMAIL)
+    expect(await auditEventsFor(db, client.userAgent)).toHaveLength(1)
+  })
+
+  it('refuses a link stored with no updatedAt, as an earlier release wrote it, and writes nothing', async () => {
+    const client = newTestClient('confirm-legacy')
+    const row = await db.selectFrom('admin').select(['email', 'passwordChangedAt']).executeTakeFirstOrThrow()
+    const token = `legacy-${crypto.randomUUID()}`
+    const legacy = JSON.stringify({
+      newEmail: NEW_EMAIL,
+      oldEmail: row.email,
+      passwordChangedAt: row.passwordChangedAt.toISOString()
+    })
+    await run.cluster.set(deps.keys.emailChange(token), legacy, { expiration: { type: 'EX', value: 300 } })
+
+    const response = await confirm(client, token)
+
+    expect(response.status).toBe(400)
+    expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
+    expect(await adminEmail()).toBe(oldEmail)
     expect(await auditEventsFor(db, client.userAgent)).toEqual([])
   })
 })

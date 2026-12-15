@@ -44,7 +44,7 @@ describe('resolver', () => {
 
     expect(failure).toBeInstanceOf(GraphQLError)
     expect(failure).toMatchObject({ message: 'Internal Server Error', extensions: { http: { status: 500 } } })
-    expect(JSON.stringify((failure as GraphQLError).extensions)).not.toContain('192.168')
+    expect(JSON.stringify((failure as GraphQLError).extensions)).not.toContain('192.0.2.201')
     expect(log).toHaveBeenCalledExactlyOnceWith('GraphQL resolver failed: Error: connect ECONNREFUSED 192.0.2.201:5432')
   })
 })

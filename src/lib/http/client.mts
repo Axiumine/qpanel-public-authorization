@@ -11,7 +11,7 @@ export interface ClientInfo {
 }
 
 /**
- * The address as an `inet` column and a rate-limit bucket want it: an IPv4-mapped IPv6 address (`::ffff:192.168.1.5`, which
+ * The address as an `inet` column and a rate-limit bucket want it: an IPv4-mapped IPv6 address (`::ffff:192.0.2.5`, which
  * is how a dual-stack socket reports an IPv4 client) is written as the IPv4 address, a zone id (`fe80::1%eth0`) is dropped,
  * and anything that is not an address is `null`.
  */

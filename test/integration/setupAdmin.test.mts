@@ -12,6 +12,7 @@ import { parseSetCookies, verifiedRefreshToken } from '../support/cookies.mts'
 import { openTestDatabase, useEmptyAdminTable } from '../support/db.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
 import { createTestDeps, listenTestServer, postGraphQL, type TestServer } from '../support/server.mts'
+import { OTHER_SIGNER, rawHash, TEST_VERIFIER } from '../support/sessionKeys.mts'
 
 const SETUP = `mutation Setup($email: String!, $password: String!, $setupToken: String!) {
   setupAdmin(email: $email, password: $password, setupToken: $setupToken) { accessToken }
@@ -111,6 +112,18 @@ describe('setupAdmin with the right token', () => {
     expect((await readAccessSession(run.cluster, deps.keys, `access:${accessToken}`))?.['email']).toBe(EMAIL)
   })
 
+  it('signs the session it opens: a reader that holds only the public key accepts it, another key does not', async () => {
+    const setupToken = await issueSetupToken(run.cluster, deps.keys)
+
+    const response = await setup(newTestClient('setup-signed'), { setupToken })
+
+    const key = deps.keys.session(`access:${String(response.body.data.setupAdmin.accessToken)}`)
+    const stored = await rawHash(run.cluster, key)
+    expect(stored['sig']).toMatch(/^[0-9a-f]{128}$/)
+    expect(TEST_VERIFIER.open(key, stored)).toMatchObject({ adminId: ADMIN_ID, email: EMAIL })
+    expect(OTHER_SIGNER.open(key, stored)).toEqual({})
+  })
+
   it('refuses a second setup once the admin exists, with the same token or a new one', async () => {
     const client = newTestClient('setup-twice')
     const setupToken = await issueSetupToken(run.cluster, deps.keys)
@@ -172,7 +185,7 @@ describe('setupAdmin with the right token', () => {
     const response = await setup(client, { setupToken })
 
     expect(response.status).toBe(500)
-    expect(JSON.stringify(response.body)).not.toContain('192.168')
+    expect(JSON.stringify(response.body)).not.toContain('192.0.2.201')
     expect(log).toHaveBeenCalledOnce()
     expect(await db.selectFrom('admin').select('id').execute()).toHaveLength(0)
     expect(await checkSetupToken(run.cluster, deps.keys, setupToken)).toBe(true)

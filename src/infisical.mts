@@ -22,6 +22,8 @@ export const INFISICAL_NAMES: readonly string[] = [
   'REDIS_KEY',
   'REDIS_TLS',
   'KEYGRIP_KEK',
+  'SESSION_SIGNING_KEY',
+  'SESSION_VERIFY_KEY',
   'DSN'
 ]
 

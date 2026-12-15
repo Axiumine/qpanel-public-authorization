@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { loadConfig } from '../../src/config.mts'
 import { INFISICAL_NAMES, INFISICAL_SECRET_PATHS, loadFromInfisical } from '../../src/infisical.mts'
+import { TEST_SIGNING_KEY } from '../support/sessionKeys.mts'
 
 // Every value below is made up, and no test reaches an Infisical.
 
@@ -29,6 +30,7 @@ const FOLDER = {
   REDIS_PASSWORD: 'placeholder',
   REDIS_KEY: 'qpanel_dev:',
   KEYGRIP_KEK: 'placeholder',
+  SESSION_SIGNING_KEY: TEST_SIGNING_KEY,
   DATABASE_MIGRATOR_URL: 'never given',
   QPANEL_MASTER_KEY_PATH: 'never given',
   NODE_ENV: 'never given'
@@ -71,6 +73,8 @@ describe('what the service takes from Infisical', () => {
       'REDIS_KEY',
       'REDIS_TLS',
       'KEYGRIP_KEK',
+      'SESSION_SIGNING_KEY',
+      'SESSION_VERIFY_KEY',
       'DSN'
     ])
     expect(INFISICAL_SECRET_PATHS).toEqual(['/shared', '/qpanel-public-authorization'])
@@ -90,7 +94,7 @@ describe('loadFromInfisical', () => {
     expect(print.mock.calls).toEqual([
       [
         'Infisical: loaded PORT, DATABASE_URL, REDIS_IS_CLUSTER, REDIS_DB1_HOST, REDIS_DB1_PORT, REDIS_DB2_HOST, ' +
-          'REDIS_DB2_PORT, REDIS_DB3_HOST, REDIS_DB3_PORT, REDIS_USERNAME, REDIS_PASSWORD, REDIS_KEY, KEYGRIP_KEK; ' +
+          'REDIS_DB2_PORT, REDIS_DB3_HOST, REDIS_DB3_PORT, REDIS_USERNAME, REDIS_PASSWORD, REDIS_KEY, KEYGRIP_KEK, SESSION_SIGNING_KEY; ' +
           'already set, left as they are: none'
       ]
     ])

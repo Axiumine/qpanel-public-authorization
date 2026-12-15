@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
 import { readKek, readKeygrip } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { createSessionSigner, sessionVerifyKeyOf } from '@axiumine/qpanel-common/session/sessionSignature'
 
 import { createServer, ENDPOINT } from './app.mts'
 import { type Config, loadConfig } from './config.mts'
@@ -58,7 +59,14 @@ async function listen(server: Server, { port, host }: Pick<Config, 'port' | 'hos
  */
 export async function start(env: NodeJS.ProcessEnv, output: Output): Promise<Service> {
   const config = loadConfig(env)
-  const keys = createKeyspace(config.redisKey)
+  // S-01, ADR-053: the readers (resource, logout) are given the public key of this signing key. A writer that finds one set and wrong stops here,
+  // loudly, instead of signing sessions that no reader would accept.
+  if (config.sessionVerifyKey !== undefined && config.sessionVerifyKey !== sessionVerifyKeyOf(config.sessionSigningKey)) {
+    throw new Error(
+      'SESSION_VERIFY_KEY is not the public key of SESSION_SIGNING_KEY: carry the new one to the resource and logout services.'
+    )
+  }
+  const keys = createKeyspace(config.redisKey, createSessionSigner(config.sessionSigningKey))
   const kek = readKek(config.keygripKek)
 
   // Run last to first when the service stops or fails to start: the HTTP server, then the pool, then Redis.
@@ -85,7 +93,7 @@ export async function start(env: NodeJS.ProcessEnv, output: Output): Promise<Ser
       keys,
       keygripKeys: keygrip.keys.map((key) => key.material),
       passwords: createPasswordHasher(),
-      production: config.production,
+      introspection: config.introspection,
       trustProxy: config.trustProxy
     }
     const { apollo, httpServer } = await createServer(deps)

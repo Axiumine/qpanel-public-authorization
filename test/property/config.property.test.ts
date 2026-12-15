@@ -24,6 +24,8 @@ const NAMES = [
   'DATABASE_URL',
   'REDIS_KEY',
   'KEYGRIP_KEK',
+  'SESSION_SIGNING_KEY',
+  'SESSION_VERIFY_KEY',
   'TRUST_PROXY'
 ]
 
@@ -59,6 +61,8 @@ describe('loadConfig, for any environment', () => {
         expect(config.host).not.toBe('')
         expect(['', '0', '1', undefined]).toContain(env['TRUST_PROXY'])
         expect(config.trustProxy).toBe(env['TRUST_PROXY'] === '1')
+        expect(config.sessionSigningKey).toBe(env['SESSION_SIGNING_KEY'])
+        expect(config.sessionVerifyKey).toBe(env['SESSION_VERIFY_KEY'] === '' ? undefined : env['SESSION_VERIFY_KEY'])
       })
     )
   })

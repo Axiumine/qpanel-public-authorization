@@ -1,5 +1,5 @@
 import type { Database } from '@axiumine/qpanel-common/db/schema'
-import type { Keyspace } from '@axiumine/qpanel-common/session/keyspace'
+import type { SigningKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import type { Kysely } from 'kysely'
 
 import type { PasswordHasher } from './lib/auth/password.mts'
@@ -14,11 +14,12 @@ export interface AppDeps {
   readonly db: Kysely<Database>
   readonly redis: RedisStore
   /** Every Redis key of this environment, built from `REDIS_KEY`. A key is never built by hand. */
-  readonly keys: Keyspace
+  readonly keys: SigningKeyspace
   /** The Keygrip signing keys, newest first (`readKeygrip`): the first one signs, every one verifies. */
   readonly keygripKeys: readonly string[]
   /** bcrypt at 14 rounds in the service; a test passes a cheaper one. */
   readonly passwords: PasswordHasher
-  readonly production: boolean
+  /** `NODE_ENV` is `development` or `test`: introspection on, schema details in an error. Otherwise both are off. */
+  readonly introspection: boolean
   readonly trustProxy: boolean
 }

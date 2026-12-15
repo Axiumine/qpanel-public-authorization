@@ -10,6 +10,7 @@ import type { AppDeps } from '../../src/deps.mts'
 import { createPasswordHasher } from '../../src/lib/auth/password.mts'
 import type { RedisStore } from '../../src/redis.mts'
 import type { RedisTestRun } from './redis.mts'
+import { TEST_SIGNER } from './sessionKeys.mts'
 
 /** Two signing keys, newest first, the shape `readKeygrip` hands the server: 64 random bytes each, base64. */
 export function randomKeygripKeys(): string[] {
@@ -21,11 +22,12 @@ export function createTestDeps(run: RedisTestRun, db: Kysely<Database>, override
   return {
     db,
     redis: run.cluster as unknown as RedisStore,
-    keys: createKeyspace(run.prefix),
+    // The keyspace of a service that writes sessions: it holds the signer (ADR-053), so every session hash it stores is signed.
+    keys: createKeyspace(run.prefix, TEST_SIGNER),
     keygripKeys: randomKeygripKeys(),
     // 4 rounds, bcrypt's minimum: the tests need a hash that verifies, not one that is slow to guess. The 14 is proved in password.test.mts.
     passwords: createPasswordHasher(4),
-    production: false,
+    introspection: true,
     trustProxy: false,
     ...overrides
   }

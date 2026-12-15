@@ -139,8 +139,8 @@ describe('what the server tells a stranger, by mode', () => {
     expect(typo.body.errors[0].message).toContain('Did you mean "setupStatus"?')
   })
 
-  it('in production, refuses introspection and keeps the names of the schema to itself', async () => {
-    const production = await listenTestServer(createTestDeps(run, db, { production: true }))
+  it('when the environment does not turn it on, refuses introspection and keeps the names of the schema to itself', async () => {
+    const production = await listenTestServer(createTestDeps(run, db, { introspection: false }))
 
     try {
       const introspection = await postGraphQL(production, INTROSPECTION)

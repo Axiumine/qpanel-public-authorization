@@ -1,11 +1,14 @@
 import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
 import { readKek, rotateKeygrip, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import { sessionVerifyKeyOf } from '@axiumine/qpanel-common/session/sessionSignature'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createServer } from '../../src/app.mts'
+import type { AppDeps } from '../../src/deps.mts'
 import { connectRedis } from '../../src/redis.mts'
 import { DATABASE_POOL_SIZE, reportPoolError, start } from '../../src/start.mts'
+import { OTHER_SIGNER, OTHER_SIGNING_KEY, TEST_SIGNER, TEST_SIGNING_KEY, TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
 
 // `start` reaches Redis through this module only, so a unit test can hand it a store that answers nothing: the Keygrip record is
 // missing, the boot fails, and what it had opened is released.
@@ -41,6 +44,7 @@ function unreachableEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     REDIS_PASSWORD: 'placeholder',
     REDIS_KEY: 'qpanel_dev:',
     KEYGRIP_KEK: Buffer.alloc(32, 1).toString('base64'),
+    SESSION_SIGNING_KEY: TEST_SIGNING_KEY,
     ...overrides
   }
 }
@@ -67,6 +71,55 @@ describe('start, before it opens anything', () => {
     expect(failure).toBeInstanceOf(Error)
     expect(String((failure as Error).message)).not.toContain('c2hvcnQ=')
   })
+
+  it.each([
+    ['not set', undefined],
+    ['empty', '']
+  ])('rejects a session signing key that is %s, naming the variable', async (_label, key) => {
+    vi.mocked(connectRedis).mockClear()
+
+    await expect(start(unreachableEnv({ SESSION_SIGNING_KEY: key }), silent)).rejects.toThrow(
+      /^SESSION_SIGNING_KEY is not set\./u
+    )
+
+    expect(connectRedis).not.toHaveBeenCalled()
+  })
+
+  // ADR-053: the key is the seed of an Ed25519 key, base64 of exactly 32 bytes, written the way `openssl rand -base64 32` writes it.
+  it.each([
+    ['not base64', 'this is not base64!'],
+    ['base64 of 31 bytes', Buffer.alloc(31, 7).toString('base64')],
+    ['base64 of 33 bytes', Buffer.alloc(33, 7).toString('base64')],
+    ['base64 of 32 bytes with its padding left off', TEST_SIGNING_KEY.replace(/=+$/u, '')]
+  ])('rejects a session signing key that is %s, naming the variable and quoting none of it', async (_label, key) => {
+    vi.mocked(connectRedis).mockClear()
+
+    const failure: unknown = await start(unreachableEnv({ SESSION_SIGNING_KEY: key }), silent).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(Error)
+    expect(String((failure as Error).message)).toContain('SESSION_SIGNING_KEY')
+    expect(String((failure as Error).message)).not.toContain(key)
+    expect(connectRedis).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the public key of another signing key', sessionVerifyKeyOf(OTHER_SIGNING_KEY)],
+    ['text that is no key at all', 'this is not a key']
+  ])('refuses to boot when SESSION_VERIFY_KEY is %s, naming both variables and quoting no key', async (_label, verifyKey) => {
+    vi.mocked(connectRedis).mockClear()
+
+    const failure: unknown = await start(unreachableEnv({ SESSION_VERIFY_KEY: verifyKey }), silent).catch(
+      (error: unknown) => error
+    )
+
+    expect(failure).toBeInstanceOf(Error)
+    const message = String((failure as Error).message)
+    expect(message).toContain('SESSION_VERIFY_KEY')
+    expect(message).toContain('SESSION_SIGNING_KEY')
+    for (const secret of [verifyKey, TEST_VERIFY_KEY, TEST_SIGNING_KEY]) expect(message).not.toContain(secret)
+    expect(connectRedis).not.toHaveBeenCalled()
+    expect(silent.print).not.toHaveBeenCalled()
+  })
 })
 
 describe('start, when the boot fails after it opened Redis and the pool', () => {
@@ -79,6 +132,23 @@ describe('start, when the boot fails after it opened Redis and the pool', () => 
     >)
 
     await expect(start(unreachableEnv(), silent)).rejects.toThrow(/^No Keygrip key set in Redis/)
+
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['the public key of the signing key', TEST_VERIFY_KEY],
+    ['empty', ''],
+    ['absent', undefined]
+  ])('boots past the session key check when SESSION_VERIFY_KEY is %s', async (_label, verifyKey) => {
+    const close = vi.fn(() => Promise.resolve())
+    vi.mocked(connectRedis).mockResolvedValueOnce({ client: emptyStore, close } as unknown as Awaited<
+      ReturnType<typeof connectRedis>
+    >)
+
+    await expect(start(unreachableEnv({ SESSION_VERIFY_KEY: verifyKey }), silent)).rejects.toThrow(
+      /^No Keygrip key set in Redis/
+    )
 
     expect(close).toHaveBeenCalledOnce()
   })
@@ -115,8 +185,8 @@ describe('start, when the boot fails after it opened Redis and the pool', () => 
 })
 
 describe('start, with a Keygrip record', () => {
-  // ⚠️ A unit test on purpose: it cannot fail for a reason of the shared datastores, which a mutation run would count as a kill.
-  it('hands the server the material of the stored cookie-signing keys, newest first', async () => {
+  /** A store that holds the Keygrip record of `unreachableEnv`, rotated once; the boot ends where the server would be built. */
+  async function bootUpToTheServer() {
     const hashes = new Map<string, Record<string, string>>()
     const store = {
       hGetAll: (key: string) => Promise.resolve(hashes.get(key) ?? {}),
@@ -131,14 +201,37 @@ describe('start, with a Keygrip record', () => {
       ReturnType<typeof connectRedis>
     >)
     // The boot ends where the server would be built: nothing listens and no datastore is reached.
+    vi.mocked(createServer).mockClear()
     vi.mocked(createServer).mockRejectedValueOnce(new Error('the boot stops here'))
 
     await expect(start(env, silent)).rejects.toThrow('the boot stops here')
+
+    return { keys, handed: vi.mocked(createServer).mock.calls[0]?.[0] }
+  }
+
+  // ⚠️ A unit test on purpose: it cannot fail for a reason of the shared datastores, which a mutation run would count as a kill.
+  it('hands the server the material of the stored cookie-signing keys, newest first', async () => {
+    const { keys } = await bootUpToTheServer()
 
     expect(keys).toHaveLength(2)
     expect(createServer).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ keygripKeys: keys.map((key) => key.material) })
     )
+  })
+
+  // ADR-053: this service writes the sessions at login, so its keyspace holds the signer made from SESSION_SIGNING_KEY. Ed25519 is
+  // deterministic, so the same key makes the same signature, and a different one does not.
+  it('hands the server a keyspace that seals sessions with SESSION_SIGNING_KEY and no other key', async () => {
+    const { handed } = await bootUpToTheServer()
+    const { keys } = handed as AppDeps
+    const key = keys.session('refresh:made-up')
+
+    expect(keys.prefix).toBe('qpanel_dev:')
+    const sealed = keys.sessions.seal(key, { adminId: '1' })
+    expect(sealed).toEqual(TEST_SIGNER.seal(key, { adminId: '1' }))
+    expect(sealed).not.toEqual(OTHER_SIGNER.seal(key, { adminId: '1' }))
+    expect(keys.sessions.open(key, sealed)).toEqual({ adminId: '1' })
+    expect(OTHER_SIGNER.open(key, sealed)).toEqual({})
   })
 })
 

@@ -12,6 +12,7 @@ import { ENDPOINT } from '../../src/app.mts'
 import { start } from '../../src/start.mts'
 import { openTestDatabase, testDatabaseUrl, useEmptyAdminTable } from '../support/db.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
+import { TEST_SIGNER, TEST_SIGNING_KEY } from '../support/sessionKeys.mts'
 
 // ⚠️ One boot test file per process: koa-utils builds its Redis client when its module is first evaluated, and `start` closes
 // it when the service stops. The tests below run one after the other and each one opens and closes it again.
@@ -31,6 +32,9 @@ function envFor(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     DATABASE_URL: testDatabaseUrl(),
     REDIS_KEY: run.prefix,
     KEYGRIP_KEK: kek.toString('base64'),
+    // The test key, whatever the shell exports; no verify key, which a boot checks only when one is set.
+    SESSION_SIGNING_KEY: TEST_SIGNING_KEY,
+    SESSION_VERIFY_KEY: '',
     ...overrides
   }
 }
@@ -158,7 +162,7 @@ describe('start', () => {
           .find((line) => line.startsWith('    '))
           ?.trim()
         expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
-        expect(await checkSetupToken(run.cluster, createKeyspace(run.prefix), String(token))).toBe(true)
+        expect(await checkSetupToken(run.cluster, createKeyspace(run.prefix, TEST_SIGNER), String(token))).toBe(true)
         expect(output.print.mock.calls.filter(([text]) => String(text).includes(String(token)))).toHaveLength(1)
       } finally {
         await service.stop()

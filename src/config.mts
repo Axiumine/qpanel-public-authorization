@@ -18,14 +18,18 @@ export interface Config {
   readonly port: number
   /** The address to listen on. Loopback unless `HOST` says otherwise: nginx, on the same host, is what reaches this service. */
   readonly host: string
-  /** `NODE_ENV=production`: no introspection, no hints about the schema in an error. */
-  readonly production: boolean
+  /** `NODE_ENV` is `development` or `test`: introspection, and hints about the schema in an error. Any other value, or none: neither. */
+  readonly introspection: boolean
   /** `DATABASE_URL`: the `qpanel_<env>_app` role. ⚠️ Holds the password: it goes to the pool and nowhere else. */
   readonly databaseUrl: string
   /** `REDIS_KEY`: `qpanel_<env>:`, the prefix of every key, validated by `createKeyspace`. */
   readonly redisKey: string
   /** `KEYGRIP_KEK`, still encoded: `readKek` decodes it. ⚠️ A secret. */
   readonly keygripKek: string
+  /** `SESSION_SIGNING_KEY`: base64 of 32 bytes, the key that signs the sessions this service creates (ADR-053). ⚠️ A secret. */
+  readonly sessionSigningKey: string
+  /** `SESSION_VERIFY_KEY`, when the environment holds it: the public key the readers are given. Checked against the signing key at boot. */
+  readonly sessionVerifyKey: string | undefined
   /** `TRUST_PROXY=1`: the address of a request is the last `X-Forwarded-For` entry (the one nginx adds). */
   readonly trustProxy: boolean
 }
@@ -59,10 +63,13 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   return {
     port: parsePort(requireVariable(env, 'PORT')),
     host: env['HOST'] === undefined || env['HOST'] === '' ? '127.0.0.1' : env['HOST'],
-    production: env['NODE_ENV'] === 'production',
+    introspection: env['NODE_ENV'] === 'development' || env['NODE_ENV'] === 'test',
     databaseUrl: requireVariable(env, 'DATABASE_URL'),
     redisKey: requireVariable(env, 'REDIS_KEY'),
     keygripKek: requireVariable(env, 'KEYGRIP_KEK'),
+    sessionSigningKey: requireVariable(env, 'SESSION_SIGNING_KEY'),
+    sessionVerifyKey:
+      env['SESSION_VERIFY_KEY'] === undefined || env['SESSION_VERIFY_KEY'] === '' ? undefined : env['SESSION_VERIFY_KEY'],
     trustProxy: parseFlag(env, 'TRUST_PROXY')
   }
 }

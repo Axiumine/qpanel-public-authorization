@@ -2,12 +2,13 @@ import { STATUS_CODES } from 'node:http'
 
 /**
  * The HTTP status of an error that reached the Koa error handler: the `status` of a body-parser or Koa error when it is a
- * client or server error, and 500 for anything else. (A GraphQL error never gets here: Apollo answers it itself.)
+ * client or server error (a whole number from 400 to 599), and 500 for anything else. (A GraphQL error never gets here: Apollo answers it itself.)
  */
 export function errorStatus(error: unknown): number {
   const status = (error as { status?: unknown } | null)?.status
 
-  return typeof status === 'number' && status >= 400 && status <= 599 ? status : 500
+  // A whole number: `res.statusCode = 450.5` throws a RangeError, and there is no name for it in `STATUS_CODES`.
+  return Number.isInteger(status) && (status as number) >= 400 && (status as number) <= 599 ? (status as number) : 500
 }
 
 /**
