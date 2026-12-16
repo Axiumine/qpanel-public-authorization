@@ -291,6 +291,25 @@ describe('confirmEmailChange with a link whose admin row was written since', () 
     expect(await pendingEmail(token)).toBe(NEW_EMAIL)
   })
 
+  it('refuses a link asked for another address than the row holds, even when the row and its updatedAt are as they were', async () => {
+    const client = newTestClient('confirm-other-old-address')
+    const row = await db.selectFrom('admin').select(['passwordChangedAt', 'updatedAt']).executeTakeFirstOrThrow()
+    const token = await issueEmailChangeToken(run.cluster, deps.keys, {
+      newEmail: NEW_EMAIL,
+      oldEmail: 'someone-else@example.com',
+      passwordChangedAt: row.passwordChangedAt,
+      adminUpdatedAt: row.updatedAt
+    })
+
+    const response = await confirm(client, token)
+
+    expect(response.status).toBe(400)
+    expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
+    expect(await adminEmail()).toBe(oldEmail)
+    expect(await auditEventsFor(db, client.userAgent)).toEqual([])
+    expect(await pendingEmail(token)).toBe(NEW_EMAIL)
+  })
+
   it('applies a link whose admin row has not been written since, for the old address as it stood', async () => {
     const client = newTestClient('confirm-untouched')
     const token = await issueToken()

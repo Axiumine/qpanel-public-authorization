@@ -60,6 +60,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   }
   for (const name of REDIS_VARIABLES) requireVariable(env, name)
 
+  const sessionVerifyKey = env['SESSION_VERIFY_KEY']
+
   return {
     port: parsePort(requireVariable(env, 'PORT')),
     host: env['HOST'] === undefined || env['HOST'] === '' ? '127.0.0.1' : env['HOST'],
@@ -68,8 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     redisKey: requireVariable(env, 'REDIS_KEY'),
     keygripKek: requireVariable(env, 'KEYGRIP_KEK'),
     sessionSigningKey: requireVariable(env, 'SESSION_SIGNING_KEY'),
-    sessionVerifyKey:
-      env['SESSION_VERIFY_KEY'] === undefined || env['SESSION_VERIFY_KEY'] === '' ? undefined : env['SESSION_VERIFY_KEY'],
+    sessionVerifyKey: sessionVerifyKey === '' ? undefined : sessionVerifyKey,
     trustProxy: parseFlag(env, 'TRUST_PROXY')
   }
 }
