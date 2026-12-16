@@ -148,7 +148,11 @@ describe('setupAdmin with the right token', () => {
       setup(second, { email: 'second@example.com', setupToken })
     ])
 
-    expect(responses.map((response) => response.status).sort()).toEqual([200, 409])
+    // Exactly one wins. The loser is refused with 409 when it reaches the insert, and with 403 when the winner has used the token by
+    // the time it is checked: which one depends on the timing, and both leave one admin and one audit event.
+    const [winner, loser] = responses.map((response) => response.status).sort()
+    expect(winner).toBe(200)
+    expect([403, 409]).toContain(loser)
     expect(await db.selectFrom('admin').select('id').execute()).toHaveLength(1)
     const events = [...(await auditEventsFor(db, first.userAgent)), ...(await auditEventsFor(db, second.userAgent))]
     expect(events.map((event) => event.action)).toEqual(['admin_setup'])
