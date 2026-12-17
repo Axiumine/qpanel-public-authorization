@@ -236,7 +236,7 @@ The integration suite needs the real schema and a Redis cluster, so the job star
   `yarn qpanel-db-setup migrate up --test` applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`
   (`DATABASE_URL_TEST`). There is no hand copy of a table or a role in this repository. A new migration reaches CI after a release of
   `qpanel-db-setup` and a range bump here (Dependabot ignores the package, as it ignores `qpanel-common`).
-- **Redis 8.10.3**, a three-master cluster of `docker run` containers (image pinned by digest, `--network host`), and the `qpanel_dev`
+- **Redis 8.10.3**, a three-master cluster in one `docker run` container (image pinned by digest, ports published on 127.0.0.1), and the `qpanel_dev`
   ACL user with the rules of `qpanel-db-setup`'s `redis/bootstrap-acl.sh`, so a multi-key command fails with `CROSSSLOT` in CI and not
   in production. The steps are `qpanel-common`'s; keep them in step by hand. The cluster is removed in an `always()` step.
 
