@@ -22,8 +22,8 @@ export interface PasswordHasher {
 /** `rounds` is 14 everywhere but in the tests: bcrypt at 14 rounds takes a quarter of a second, by design. */
 export function createPasswordHasher(rounds: number = BCRYPT_ROUNDS): PasswordHasher {
   return {
-    hash: (password) => hash(password, rounds),
+    hash: (password) => hash(password, { cost: rounds }),
     verify: (password, passwordHash) => compare(password, passwordHash),
-    dummyHash: hash(randomBytes(32).toString('hex'), rounds)
+    dummyHash: hash(randomBytes(32).toString('hex'), { cost: rounds })
   }
 }

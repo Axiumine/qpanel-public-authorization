@@ -2,6 +2,24 @@ import { describe, expect, it } from 'vitest'
 
 import { BCRYPT_ROUNDS, createPasswordHasher } from '../../src/lib/auth/password.mts'
 
+/**
+ * A hash `@node-rs/bcrypt` 1.10.9 made at 14 rounds of a made-up password, before the upgrade to 2. ⚠️ Never regenerate it: it
+ * stands for the `admin` row of a database that already exists.
+ */
+const MADE_BY_BCRYPT_1 = {
+  password: 'xx-fixture-password-not-real',
+  hash: '$2b$14$n5FSaZ19kldzsxrNaEj77eT/e6hQ2jZaKbAeDxstlNPhHSIkyJ2RC'
+}
+
+describe('a hash made before bcrypt 2', () => {
+  it('still verifies its password, and no other', async () => {
+    const hasher = createPasswordHasher()
+
+    expect(await hasher.verify(MADE_BY_BCRYPT_1.password, MADE_BY_BCRYPT_1.hash)).toBe(true)
+    expect(await hasher.verify(`${MADE_BY_BCRYPT_1.password}x`, MADE_BY_BCRYPT_1.hash)).toBe(false)
+  })
+})
+
 describe('the password hasher', () => {
   it('hashes with bcrypt at 14 rounds by default, the cost the policy sets', async () => {
     const hasher = createPasswordHasher()

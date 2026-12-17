@@ -67,7 +67,8 @@ login, and the only admin would be locked out.
 changed. Do not drop it.
 
 - **Password hashes**: `createPasswordHasher()` makes the bcrypt hasher (14 rounds, `dummyHash` for the unknown-email comparison, made
-  per process: no bcrypt hash is written in the source, which semgrep's secrets pack would flag). Tests build 4-round hashers.
+  per process: no bcrypt hash is written in `src`, which semgrep's secrets pack would flag). Tests build 4-round hashers; the one written hash,
+  in `test/unit/password.test.mts`, is a 1.x known answer and is never regenerated.
 
 ## Rules that belong to qpanel-common
 
