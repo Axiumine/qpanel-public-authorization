@@ -86,7 +86,7 @@ dynamically, after `index.mts` has loaded the env files. One service per process
 when the service stops (the boot test starts and stops several in a row, which works).
 
 - **Env variables are `PORT`, `HOST`, `NODE_ENV`, `TRUST_PROXY` and the shared keys** (`env.example`). `DSN` (optional) turns Sentry on.
-- **A linked worktree borrows the main working tree's env file for the hooks, `qodana.sh` and the tests** (parent ADR-029;
+- **A linked worktree borrows the main working tree's env file for the hooks and the tests** (parent ADR-029;
   `.githooks/env-file.sh`, `test/support/borrowedEnv.mts`). Running the service by hand is not covered: it reads only the files at and above the checkout.
 
 ## Running the tests

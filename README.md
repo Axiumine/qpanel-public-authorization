@@ -166,10 +166,8 @@ that is still unset, `NODE_ENV` excepted, from the folders `/shared` and `/qpane
 project (`INFISICAL_SECRET_PATHS` names others). What is already set wins, nothing else those folders hold reaches the
 process, and a load that fails stops the boot (`src/infisical.mts`, parent ADR-040).
 
-The tests ask Infisical only for a value that neither the shell nor an env file holds (the test settings,
-`DATABASE_URL_TEST`, `REDIS_*`); the Qodana gate takes `QODANA_TOKEN` from Infisical alone, whatever the shell or an env file
-holds. Both read the same two folders, which must both exist, with the official SDK, `@infisical/sdk`
-(`.githooks/gate-env.mjs`, parent ADR-055). Only names are printed. CI has no `INFISICAL_*` setting and never asks.
+The hooks and the tests never ask Infisical: they read the shell and the env files alone (the test settings,
+`DATABASE_URL_TEST`, `REDIS_*`). CI has no `INFISICAL_*` setting and never asks.
 
 ## Run
 
@@ -192,7 +190,8 @@ close the PostgreSQL pool and Redis. The Keygrip key set is seeded and rotated w
 | `yarn test`, `yarn test:cov` | the unit tests (no datastore) and the integration suite: the real server on an ephemeral port, the `qpanel_test` database as `qpanel_test_app`, the Redis cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:`. `test:cov` gates 100% on all four metrics |
 | `yarn test:mutation` | Stryker over the unit and integration suites, break threshold 100, then the infrastructure check ("Mutation gate"; `pre-push` and CI only) |
 | `yarn semgrep:ci` | the vendored packs and `semgrep/custom.yml`, over `src/` |
-| `yarn qodana` | the Qodana gate (needs `QODANA_TOKEN` in Infisical) |
+
+Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
 Mutation testing (`yarn test:mutation`) is run by `pre-push` and CI, never by hand. The integration suite needs the schema in
 `qpanel_test`: apply it from `qpanel-db-setup` with `yarn migrate:up --test` (that repo's own tests reset it).
@@ -222,9 +221,9 @@ a test as a plain 500, and a mutant that timed out has no reason. The limit on w
 
 ## CI
 
-`.github/workflows/gates.yml` runs on the owner's self-hosted runners with no secret, and runs the same gates as the local hooks except
-Qodana (it needs a JetBrains Cloud token): semgrep, trivy, lint, typecheck, `yarn test:cov` (100% on four metrics, integration suite
-included) and `yarn test:mutation` (score 100). Nothing is weaker than its hook.
+`.github/workflows/gates.yml` runs on the owner's self-hosted runners with no secret, and runs the same gates as the local hooks:
+semgrep, trivy, lint, typecheck, `yarn test:cov` (100% on four metrics, integration suite included) and `yarn test:mutation`
+(score 100). Nothing is weaker than its hook.
 
 A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
 trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
