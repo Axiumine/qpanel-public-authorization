@@ -2,7 +2,9 @@ import { randomBytes } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 
 import type { Database } from '@axiumine/qpanel-common/db/schema'
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import Keygrip from 'keygrip'
 import type { Kysely } from 'kysely'
 
 import { createServer, ENDPOINT, type ServerHandles } from '../../src/app.mts'
@@ -17,14 +19,20 @@ export function randomKeygripKeys(): string[] {
   return [randomBytes(64).toString('base64'), randomBytes(64).toString('base64')]
 }
 
+/** The server's dependencies, and the key material behind its `keygrip` for the tests that verify a cookie as a sibling would. */
+export type TestDeps = AppDeps & { readonly keygripKeys: string[] }
+
 /** The dependencies of a server over the test database and the test run's own Redis prefix. */
-export function createTestDeps(run: RedisTestRun, db: Kysely<Database>, overrides: Partial<AppDeps> = {}): AppDeps {
+export function createTestDeps(run: RedisTestRun, db: Kysely<Database>, overrides: Partial<AppDeps> = {}): TestDeps {
+  const keygripKeys = randomKeygripKeys()
+
   return {
     db,
     redis: run.cluster as unknown as RedisStore,
     // The keyspace of a service that writes sessions: it holds the signer (ADR-053), so every session hash it stores is signed.
     keys: createKeyspace(run.prefix, TEST_SIGNER),
-    keygripKeys: randomKeygripKeys(),
+    keygripKeys,
+    keygrip: new Keygrip(keygripKeys, KEYGRIP_ALGORITHM),
     // 4 rounds, bcrypt's minimum: the tests need a hash that verifies, not one that is slow to guess. The 14 is proved in password.test.mts.
     passwords: createPasswordHasher(4),
     introspection: true,

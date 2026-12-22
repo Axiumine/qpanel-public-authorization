@@ -2,14 +2,14 @@ import { randomBytes } from 'node:crypto'
 import { createServer as createNetServer, type Server } from 'node:net'
 
 import type { Database } from '@axiumine/qpanel-common/db/schema'
-import { seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import { listKeygripHolders, rotateKeygrip, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { checkSetupToken } from '@axiumine/qpanel-common/session/oneShotTokens'
 import { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ENDPOINT } from '../../src/app.mts'
-import { start } from '../../src/start.mts'
+import { APPLICATION_NAME, start } from '../../src/start.mts'
 import { openTestDatabase, testDatabaseUrl, useEmptyAdminTable } from '../support/db.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
 import { TEST_SIGNER, TEST_SIGNING_KEY } from '../support/sessionKeys.mts'
@@ -79,6 +79,30 @@ describe('start', () => {
       expect((failure as Error).message).toBe(
         'KEYGRIP_KEK is not base64 of 32 bytes, or is not the key the Keygrip record was wrapped under.'
       )
+    } finally {
+      await other.close()
+    }
+  })
+
+  // A record of its own: the rotation would change the version the tests below read in the line the service prints.
+  it('takes a rotation of the signing keys without a restart, and leaves the holders when it stops', async () => {
+    const other = await openRedisTestRun()
+
+    try {
+      const keys = createKeyspace(other.prefix)
+      await seedKeygrip(other.cluster, keys, kek)
+      const service = await start(envFor({ REDIS_KEY: other.prefix }), output, 20)
+
+      try {
+        await rotateKeygrip(other.cluster, keys, kek)
+        await vi.waitFor(async () =>
+          expect(await listKeygripHolders(other.cluster, keys)).toMatchObject([{ service: APPLICATION_NAME, version: 2 }])
+        )
+      } finally {
+        await service.stop()
+      }
+
+      await expect(listKeygripHolders(other.cluster, keys)).resolves.toEqual([])
     } finally {
       await other.close()
     }

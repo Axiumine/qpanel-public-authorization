@@ -1,13 +1,14 @@
-import type { KeygripReadStore } from '@axiumine/qpanel-common/session/keygrip'
+import type { KeygripWatchStore } from '@axiumine/qpanel-common/session/keygrip'
 import type { OneShotStore } from '@axiumine/qpanel-common/session/oneShotTokens'
 import type { SessionStore } from '@axiumine/qpanel-common/session/sessionData'
 
 /**
  * Every Redis command this service issues, as the `qpanel-common` helpers declare them: sessions and their index, the
- * rate-limit counters (`incr`, `ttl`, `expire` are part of `SessionStore`), the one-shot tokens and the Keygrip record. The
+ * rate-limit counters (`incr`, `ttl`, `expire` are part of `SessionStore`), the one-shot tokens, the Keygrip record and the
+ * holders hash its watch writes. The
  * cluster client of `@axiumine/koa-utils` fits as it is.
  */
-export type RedisStore = SessionStore & OneShotStore & KeygripReadStore
+export type RedisStore = SessionStore & OneShotStore & KeygripWatchStore
 
 export interface RedisConnection {
   readonly client: RedisStore

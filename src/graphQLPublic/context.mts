@@ -1,8 +1,8 @@
 import type { IContextLogin } from '@axiumine/koa-utils/graphQL/schema/context/IContextLogin'
+import { type ClientInfo, describeClient } from '@axiumine/qpanel-common/http/client'
 import type { Context } from 'koa'
 
 import type { AppDeps } from '../deps.mts'
-import { type ClientInfo, describeClient } from '../lib/http/client.mts'
 
 /**
  * What every resolver receives: the dependencies, the caller, and the cookie jar the refresh cookie is set on. The jar is Koa's own;

@@ -5,13 +5,12 @@ import { readAccessSession, readSessionHash } from '@axiumine/qpanel-common/sess
 import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import type { AppDeps } from '../../src/deps.mts'
 import { auditEventsFor } from '../support/audit.mts'
 import { newTestClient } from '../support/client.mts'
 import { parseSetCookies, verifiedRefreshToken } from '../support/cookies.mts'
 import { openTestDatabase, useEmptyAdminTable } from '../support/db.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
-import { createTestDeps, listenTestServer, postGraphQL, type TestServer } from '../support/server.mts'
+import { createTestDeps, listenTestServer, postGraphQL, type TestDeps, type TestServer } from '../support/server.mts'
 import { OTHER_SIGNER, rawHash, TEST_VERIFIER } from '../support/sessionKeys.mts'
 
 const SETUP = `mutation Setup($email: String!, $password: String!, $setupToken: String!) {
@@ -22,7 +21,7 @@ const EMAIL = 'owner@example.com'
 
 let run: RedisTestRun
 let db: Kysely<Database>
-let deps: AppDeps
+let deps: TestDeps
 let server: TestServer
 
 beforeAll(async () => {

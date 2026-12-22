@@ -1,9 +1,9 @@
 import { ADMIN_ID, type Database } from '@axiumine/qpanel-common/db/schema'
+import type { ClientInfo } from '@axiumine/qpanel-common/http/client'
 import type { PendingEmailChange } from '@axiumine/qpanel-common/session/oneShotTokens'
 import type { Kysely } from 'kysely'
 
 import { writeAuditEvent } from '../audit/writeAuditEvent.mts'
-import type { ClientInfo } from '../http/client.mts'
 
 /**
  * A pending change applies only to the row it was requested for: the same password, and the row as it was (`updated_at`) with the old

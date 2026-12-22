@@ -1,11 +1,23 @@
 import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
-import { readKek, rotateKeygrip, seedKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import {
+  createKeygripRing,
+  KEYGRIP_ALGORITHM,
+  KEYGRIP_POLL_MS,
+  type KeygripRing,
+  type KeygripWatcher,
+  readKek,
+  rotateKeygrip,
+  seedKeygrip,
+  watchKeygrip
+} from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { sessionVerifyKeyOf } from '@axiumine/qpanel-common/session/sessionSignature'
+import Keygrip from 'keygrip'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createServer } from '../../src/app.mts'
 import type { AppDeps } from '../../src/deps.mts'
+import { announceSetupToken } from '../../src/lib/setup/setupToken.mts'
 import { connectRedis } from '../../src/redis.mts'
 import { DATABASE_POOL_SIZE, reportPoolError, start } from '../../src/start.mts'
 import { OTHER_SIGNER, OTHER_SIGNING_KEY, TEST_SIGNER, TEST_SIGNING_KEY, TEST_VERIFY_KEY } from '../support/sessionKeys.mts'
@@ -27,6 +39,58 @@ vi.mock('../../src/app.mts', async (importOriginal) => {
 
   return { ...original, createServer: vi.fn(original.createServer) }
 })
+
+// The real watch, watched: what the composition root gives it and what it does with what it gets back.
+vi.mock('@axiumine/qpanel-common/session/keygrip', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@axiumine/qpanel-common/session/keygrip')>()
+
+  const watchedRing = vi.fn((...args: Parameters<typeof original.createKeygripRing>) => {
+    const ring = original.createKeygripRing(...args)
+    vi.spyOn(ring, 'stop')
+
+    return ring
+  })
+
+  const watchedWatch = vi.fn((...args: Parameters<typeof original.watchKeygrip>) => {
+    const watcher = original.watchKeygrip(...args)
+    vi.spyOn(watcher, 'stop')
+
+    return watcher
+  })
+
+  return { ...original, createKeygripRing: watchedRing, watchKeygrip: watchedWatch }
+})
+
+// The step after the watch starts. A test makes it fail, so that a boot ends there without a database.
+vi.mock('../../src/lib/setup/setupToken.mts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../src/lib/setup/setupToken.mts')>()
+
+  return { ...original, announceSetupToken: vi.fn(original.announceSetupToken) }
+})
+
+/** The commands the Keygrip record and its watch take, over maps: no TTL, and `SET` in its `NX` form only. */
+function keygripStore() {
+  const hashes = new Map<string, Record<string, string>>()
+  const strings = new Map<string, string>()
+
+  return {
+    hGetAll: (key: string) => Promise.resolve({ ...hashes.get(key) }),
+    hSet: (key: string, value: Record<string, string>) => Promise.resolve(hashes.set(key, { ...hashes.get(key), ...value })),
+    hDel: (key: string, field: string) => {
+      const hash = hashes.get(key)
+
+      return Promise.resolve(hash !== undefined && delete hash[field])
+    },
+    expire: () => Promise.resolve(1),
+    set: (key: string, value: string) => {
+      if (strings.has(key)) return Promise.resolve(null)
+      strings.set(key, value)
+
+      return Promise.resolve('OK')
+    },
+    del: (key: string) => Promise.resolve(strings.delete(key))
+  }
+}
 
 /** A complete environment whose datastores do not exist: `start` must fail before it opens any of them. */
 function unreachableEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -187,11 +251,7 @@ describe('start, when the boot fails after it opened Redis and the pool', () => 
 describe('start, with a Keygrip record', () => {
   /** A store that holds the Keygrip record of `unreachableEnv`, rotated once; the boot ends where the server would be built. */
   async function bootUpToTheServer() {
-    const hashes = new Map<string, Record<string, string>>()
-    const store = {
-      hGetAll: (key: string) => Promise.resolve(hashes.get(key) ?? {}),
-      hSet: (key: string, value: Record<string, string>) => Promise.resolve(hashes.set(key, value))
-    }
+    const store = keygripStore()
     const env = unreachableEnv()
     const keyspace = createKeyspace(String(env['REDIS_KEY']))
     const kek = readKek(env['KEYGRIP_KEK'])
@@ -210,13 +270,16 @@ describe('start, with a Keygrip record', () => {
   }
 
   // ⚠️ A unit test on purpose: it cannot fail for a reason of the shared datastores, which a mutation run would count as a kill.
-  it('hands the server the material of the stored cookie-signing keys, newest first', async () => {
-    const { keys } = await bootUpToTheServer()
+  it('hands the server a Keygrip over the stored keys, which signs with the older one while the newest is just minted', async () => {
+    const { keys, handed } = await bootUpToTheServer()
+    const { keygrip } = handed as AppDeps
+    const [newest, previous] = keys.map((key) => key.material) as [string, string]
+    const signedWith = (material: string) => new Keygrip([material], KEYGRIP_ALGORITHM).sign('data')
 
     expect(keys).toHaveLength(2)
-    expect(createServer).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ keygripKeys: keys.map((key) => key.material) })
-    )
+    expect(keygrip.sign('data')).toBe(signedWith(previous))
+    expect(keygrip.index('data', signedWith(newest))).toBe(1)
+    expect(keygrip.index('data', signedWith('a key the record does not hold'))).toBe(-1)
   })
 
   // ADR-053: this service writes the sessions at login, so its keyspace holds the signer made from SESSION_SIGNING_KEY. Ed25519 is
@@ -232,6 +295,82 @@ describe('start, with a Keygrip record', () => {
     expect(sealed).not.toEqual(OTHER_SIGNER.seal(key, { adminId: '1' }))
     expect(keys.sessions.open(key, sealed)).toEqual({ adminId: '1' })
     expect(OTHER_SIGNER.open(key, sealed)).toEqual({})
+  })
+})
+
+describe('start, the Keygrip watch', () => {
+  /** A boot over a fake store that ends after the watch has started: what `start` gave the watch and what the server holds. */
+  async function bootPastTheWatch(keygripPollMs?: number) {
+    const store = keygripStore()
+    const env = unreachableEnv()
+    const keyspace = createKeyspace(String(env['REDIS_KEY']))
+    const kek = readKek(env['KEYGRIP_KEK'])
+    await seedKeygrip(store, keyspace, kek)
+    await rotateKeygrip(store, keyspace, kek)
+    vi.mocked(connectRedis).mockResolvedValueOnce({ client: store, close: () => Promise.resolve() } as unknown as Awaited<
+      ReturnType<typeof connectRedis>
+    >)
+    vi.mocked(createServer).mockClear()
+    vi.mocked(watchKeygrip).mockClear()
+    vi.mocked(announceSetupToken).mockRejectedValueOnce(new Error('the boot stops here'))
+
+    await expect(start(env, silent, keygripPollMs)).rejects.toThrow('the boot stops here')
+
+    const [[options]] = vi.mocked(watchKeygrip).mock.calls as [Parameters<typeof watchKeygrip>]
+    const { keygrip } = vi.mocked(createServer).mock.calls[0]?.[0] as AppDeps
+
+    return { store, keyspace, kek, options, keygrip }
+  }
+
+  it('watches the record it booted from, under the name of the service', async () => {
+    const { store, kek, options } = await bootPastTheWatch()
+
+    expect(options).toMatchObject({
+      client: store,
+      kek,
+      service: 'qpanel-public-authorization',
+      intervalMs: KEYGRIP_POLL_MS,
+      version: 2
+    })
+  })
+
+  it('polls as often as it is told', async () => {
+    const { options } = await bootPastTheWatch(10)
+
+    expect(options.intervalMs).toBe(10)
+  })
+
+  it('signs with the keys the watch hands it, on the instance the server holds', async () => {
+    const { options, keygrip } = await bootPastTheWatch()
+    const material = 'a key that was rotated in a while ago'
+
+    await options.onChange({ version: 3, keys: [{ id: 'made-up', material, createdAt: new Date(0).toISOString() }] })
+
+    expect(keygrip.sign('data')).toBe(new Keygrip([material], KEYGRIP_ALGORITHM).sign('data'))
+  })
+
+  it('logs a poll that fails, and nothing else', async () => {
+    const { options } = await bootPastTheWatch()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    options.onError(new Error('the record cannot be read'))
+
+    expect(log).toHaveBeenCalledExactlyOnceWith('Keygrip reload failed: Error: the record cannot be read')
+  })
+
+  it('stops the watch with the rest, which takes the service off the list of holders', async () => {
+    const { store, keyspace } = await bootPastTheWatch(10)
+
+    expect((vi.mocked(watchKeygrip).mock.results[0]?.value as KeygripWatcher).stop).toHaveBeenCalledOnce()
+    await expect(store.hGetAll(keyspace.keygripHolders())).resolves.toEqual({})
+  })
+
+  it('ends the wait of the key ring too', async () => {
+    vi.mocked(createKeygripRing).mockClear()
+
+    await bootPastTheWatch()
+
+    expect((vi.mocked(createKeygripRing).mock.results[0]?.value as KeygripRing).stop).toHaveBeenCalledOnce()
   })
 })
 

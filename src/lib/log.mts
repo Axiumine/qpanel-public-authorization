@@ -24,7 +24,7 @@ function nameAndCode(error: unknown): string {
  * Where an unexpected failure is reported: one line on stderr, what was being done and what failed, and the error to Sentry. An
  * expected refusal (a 4xx) never comes here.
  *
- * ⚠️ **Only the error goes to Sentry**: no tag, no extra, nothing of the request, and `withholdText` (`observability.mts`) takes
+ * ⚠️ **Only the error goes to Sentry**: no tag, no extra, nothing of the request, and `withholdText` of qpanel-common takes
  * every word out of the event before it leaves. Without a `DSN` the SDK is never started and the capture does nothing.
  */
 export function logError(what: string, error: unknown): void {

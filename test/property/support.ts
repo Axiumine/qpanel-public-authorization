@@ -2,7 +2,9 @@
 // reached. Both answer only what a refused request asks for; anything else is a TypeError, which fails the property.
 import { randomUUID } from 'node:crypto'
 
+import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
+import Keygrip from 'keygrip'
 import {
   type CompiledQuery,
   DummyDriver,
@@ -79,7 +81,7 @@ export function makeWorld({ admin, stored = {} }: { admin?: AdminRow; stored?: R
     db,
     redis,
     keys: createKeyspace(PREFIX, TEST_SIGNER),
-    keygripKeys: [randomUUID()],
+    keygrip: new Keygrip([randomUUID()], KEYGRIP_ALGORITHM),
     passwords: createPasswordHasher(ROUNDS),
     introspection: false,
     trustProxy: false
