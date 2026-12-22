@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
+
+import { issueEmailChangeToken, type PendingEmailChange, readEmailChangeToken } from '@axiumine/qpanel-common/db/emailChange'
 import { ADMIN_ID, type Database } from '@axiumine/qpanel-common/db/schema'
 import { createSession } from '@axiumine/qpanel-common/session/lifecycle'
-import { issueEmailChangeToken, readEmailChangeToken } from '@axiumine/qpanel-common/session/oneShotTokens'
 import { RATE_LIMITS } from '@axiumine/qpanel-common/session/rateLimit'
 import { readAccessSession, readSessionHash } from '@axiumine/qpanel-common/session/sessionData'
 import type { Kysely } from 'kysely'
@@ -66,7 +68,7 @@ async function adminEmail(): Promise<string | undefined> {
 async function issueToken(newEmail: string = NEW_EMAIL): Promise<string> {
   const row = await db.selectFrom('admin').select(['email', 'passwordChangedAt', 'updatedAt']).executeTakeFirstOrThrow()
 
-  return await issueEmailChangeToken(run.cluster, deps.keys, {
+  return await issueEmailChangeToken(db, {
     newEmail,
     oldEmail: row.email,
     passwordChangedAt: row.passwordChangedAt,
@@ -77,9 +79,14 @@ async function issueToken(newEmail: string = NEW_EMAIL): Promise<string> {
 /** Lets a millisecond pass at least twice over: `updated_at` is `now()` of the statement, and a JavaScript date has milliseconds only. */
 const pause = () => new Promise((resolve) => setTimeout(resolve, 20))
 
+/** The pending change a token names, `null` once it is used, replaced or expired. */
+async function pendingChange(token: string): Promise<PendingEmailChange | null> {
+  return await db.transaction().execute((trx) => readEmailChangeToken(trx, token))
+}
+
 /** The address a pending token would give the admin, `undefined` once the token is gone. */
 async function pendingEmail(token: string): Promise<string | undefined> {
-  return (await readEmailChangeToken(run.cluster, deps.keys, token))?.newEmail
+  return (await pendingChange(token))?.newEmail
 }
 
 async function openSession() {
@@ -101,7 +108,7 @@ describe('confirmEmailChange with a pending token', () => {
       expect(await readAccessSession(run.cluster, deps.keys, `access:${accessToken}`)).toBeUndefined()
       expect(await readSessionHash(run.cluster, deps.keys, `refresh:${refreshToken}`)).toEqual({})
     }
-    expect(await readEmailChangeToken(run.cluster, deps.keys, token)).toBeNull()
+    expect(await pendingChange(token)).toBeNull()
     expect(await auditEventsFor(db, client.userAgent)).toEqual([
       {
         action: 'email_changed',
@@ -148,18 +155,19 @@ describe('confirmEmailChange with a pending token', () => {
     expect(await auditEventsFor(db, client.userAgent)).toHaveLength(1)
   })
 
-  it('ends the other pending links: the address they were requested for is no longer the admin', async () => {
-    const used = await issueToken()
-    const other = await issueToken('other@example.com')
-    await confirm(newTestClient('confirm-other-used'), used)
-    const client = newTestClient('confirm-other')
+  it('refuses the link a newer request replaced, and confirms the newer one', async () => {
+    const older = await issueToken('mistyped@example.com')
+    const newer = await issueToken()
+    const client = newTestClient('confirm-replaced')
 
-    const response = await confirm(client, other)
+    const response = await confirm(client, older)
 
     expect(response.status).toBe(400)
     expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
-    expect(await adminEmail()).toBe(NEW_EMAIL)
+    expect(await adminEmail()).toBe(oldEmail)
     expect(await auditEventsFor(db, client.userAgent)).toEqual([])
+    expect((await confirm(newTestClient('confirm-newer'), newer)).status).toBe(200)
+    expect(await adminEmail()).toBe(NEW_EMAIL)
   })
 
   it('keeps the link valid when ending the sessions fails, so opening it again finishes the change', async () => {
@@ -191,7 +199,7 @@ describe('confirmEmailChange with a pending token', () => {
     expect(await readAccessSession(run.cluster, deps.keys, `access:${session.accessToken}`)).toBeDefined()
 
     expect((await confirm(client, token)).status).toBe(200)
-    expect(await readEmailChangeToken(run.cluster, deps.keys, token)).toBeNull()
+    expect(await pendingChange(token)).toBeNull()
     expect(await readAccessSession(run.cluster, deps.keys, `access:${session.accessToken}`)).toBeUndefined()
     expect(await adminEmail()).toBe(NEW_EMAIL)
   })
@@ -225,7 +233,7 @@ describe('confirmEmailChange with a token that does not confirm', () => {
     expect(await auditEventsFor(db, client.userAgent)).toEqual([])
   })
 
-  it('refuses when there is no admin row, and keeps the token', async () => {
+  it('refuses when there is no admin row: the pending change went with it', async () => {
     const client = newTestClient('confirm-no-admin')
     const token = await issueToken()
     await db.deleteFrom('admin').execute()
@@ -234,7 +242,45 @@ describe('confirmEmailChange with a token that does not confirm', () => {
 
     expect(response.status).toBe(400)
     expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
-    expect(await pendingEmail(token)).toBe(NEW_EMAIL)
+    expect(await pendingChange(token)).toBeNull()
+    expect(await auditEventsFor(db, client.userAgent)).toEqual([])
+  })
+
+  it('refuses a link past its 24 hours, and changes nothing', async () => {
+    const client = newTestClient('confirm-expired')
+    const token = await issueToken()
+    await db
+      .updateTable('emailChange')
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .execute()
+
+    const response = await confirm(client, token)
+
+    expect(response.status).toBe(400)
+    expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
+    expect(await adminEmail()).toBe(oldEmail)
+    expect(await auditEventsFor(db, client.userAgent)).toEqual([])
+  })
+
+  // The pending change used to be a Redis record that nothing signed: whoever could write to Redis could move the admin's address.
+  it('takes no pending change from Redis, whatever is written there', async () => {
+    const client = newTestClient('confirm-forged')
+    const row = await db.selectFrom('admin').select(['email', 'passwordChangedAt', 'updatedAt']).executeTakeFirstOrThrow()
+    const token = `forged-${crypto.randomUUID()}`
+    const forged = JSON.stringify({
+      newEmail: NEW_EMAIL,
+      oldEmail: row.email,
+      passwordChangedAt: row.passwordChangedAt.toISOString(),
+      adminUpdatedAt: row.updatedAt.toISOString()
+    })
+    const key = `${run.prefix}email-change:${createHash('sha256').update(token).digest('hex')}`
+    await run.cluster.set(key, forged, { expiration: { type: 'EX', value: 300 } })
+
+    const response = await confirm(client, token)
+
+    expect(response.status).toBe(400)
+    expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
+    expect(await adminEmail()).toBe(oldEmail)
     expect(await auditEventsFor(db, client.userAgent)).toEqual([])
   })
 })
@@ -294,7 +340,7 @@ describe('confirmEmailChange with a link whose admin row was written since', () 
   it('refuses a link asked for another address than the row holds, even when the row and its updatedAt are as they were', async () => {
     const client = newTestClient('confirm-other-old-address')
     const row = await db.selectFrom('admin').select(['passwordChangedAt', 'updatedAt']).executeTakeFirstOrThrow()
-    const token = await issueEmailChangeToken(run.cluster, deps.keys, {
+    const token = await issueEmailChangeToken(db, {
       newEmail: NEW_EMAIL,
       oldEmail: 'someone-else@example.com',
       passwordChangedAt: row.passwordChangedAt,
@@ -319,25 +365,6 @@ describe('confirmEmailChange with a link whose admin row was written since', () 
     expect(response.body).toEqual({ data: { confirmEmailChange: true } })
     expect(await adminEmail()).toBe(NEW_EMAIL)
     expect(await auditEventsFor(db, client.userAgent)).toHaveLength(1)
-  })
-
-  it('refuses a link stored with no updatedAt, as an earlier release wrote it, and writes nothing', async () => {
-    const client = newTestClient('confirm-legacy')
-    const row = await db.selectFrom('admin').select(['email', 'passwordChangedAt']).executeTakeFirstOrThrow()
-    const token = `legacy-${crypto.randomUUID()}`
-    const legacy = JSON.stringify({
-      newEmail: NEW_EMAIL,
-      oldEmail: row.email,
-      passwordChangedAt: row.passwordChangedAt.toISOString()
-    })
-    await run.cluster.set(deps.keys.emailChange(token), legacy, { expiration: { type: 'EX', value: 300 } })
-
-    const response = await confirm(client, token)
-
-    expect(response.status).toBe(400)
-    expect(response.body.errors[0].extensions.description).toBe(INVALID_LINK)
-    expect(await adminEmail()).toBe(oldEmail)
-    expect(await auditEventsFor(db, client.userAgent)).toEqual([])
   })
 })
 

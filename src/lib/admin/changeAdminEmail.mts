@@ -1,6 +1,7 @@
+import { normalizeEmail } from '@axiumine/qpanel-common/auth/credentials'
+import { type PendingEmailChange, readEmailChangeToken } from '@axiumine/qpanel-common/db/emailChange'
 import { ADMIN_ID, type Database } from '@axiumine/qpanel-common/db/schema'
 import type { ClientInfo } from '@axiumine/qpanel-common/http/client'
-import type { PendingEmailChange } from '@axiumine/qpanel-common/session/oneShotTokens'
 import type { Kysely } from 'kysely'
 
 import { writeAuditEvent } from '../audit/writeAuditEvent.mts'
@@ -21,26 +22,30 @@ function stillApplies(row: { email: string; passwordChangedAt: Date; updatedAt: 
 }
 
 /**
- * Gives the singleton `admin` row the new address of a pending change and writes the `email_changed` audit event, in one
- * transaction: the row and its trail commit or roll back together. The row is locked first, so what the change is checked against
- * (`stillApplies`) cannot move before the write, and the old address the event records is the one that was replaced. Answers
- * `false`, and writes nothing, when there is no admin row or the change no longer applies to it. The caller has already checked
- * that the new address is in its normal form.
+ * Gives the singleton `admin` row the new address of the pending change a token names and writes the `email_changed` audit
+ * event, in one transaction: the pending change is read, the row checked and written, and the trail kept, or none of it. The
+ * pending change is locked first and then the row, so what is checked (`stillApplies`) cannot move before the write, a newer
+ * request cannot replace the change being applied, and the old address the event records is the one that was replaced.
+ *
+ * Answers `false`, and writes nothing, when the token names no live change (unknown, used, replaced, expired), when its new
+ * address is not in the normal form of the `admin` table (a login by it would never match, and the admin would be locked out), or
+ * when the change no longer applies to the row. ⚠️ **It does not consume the token**: the caller does, once the sessions ended.
  */
-export async function changeAdminEmail(
-  db: Kysely<Database>,
-  change: { pending: PendingEmailChange; client: ClientInfo }
-): Promise<boolean> {
-  const { pending, client } = change
+export async function changeAdminEmail(db: Kysely<Database>, change: { token: string; client: ClientInfo }): Promise<boolean> {
+  const { token, client } = change
 
   return await db.transaction().execute(async (trx) => {
+    const pending = await readEmailChangeToken(trx, token)
+    if (pending === null || normalizeEmail(pending.newEmail) !== pending.newEmail) return false
+
+    // A pending change goes with the admin row (a foreign key), so where there is one there is the row.
     const current = await trx
       .selectFrom('admin')
       .select(['email', 'passwordChangedAt', 'updatedAt'])
       .where('id', '=', Number(ADMIN_ID))
       .forUpdate()
-      .executeTakeFirst()
-    if (current === undefined || !stillApplies(current, pending)) return false
+      .executeTakeFirstOrThrow()
+    if (!stillApplies(current, pending)) return false
 
     await trx.updateTable('admin').set({ email: pending.newEmail }).where('id', '=', Number(ADMIN_ID)).execute()
     await writeAuditEvent(trx, {
