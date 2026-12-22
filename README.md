@@ -1,6 +1,7 @@
 # qpanel-public-authorization
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-public-authorization/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-public-authorization)
+[![OpenSSF Best Practices of qPanel](https://www.bestpractices.dev/projects/17444/badge)](https://www.bestpractices.dev/projects/17444)
 
 qPanel's front door: the one GraphQL service that needs no session. It tells the SPA whether the instance has an admin yet, runs
 the first-run setup, logs the admin in and confirms an email change. Koa 3 + Apollo Server 6, port **4141**, endpoint `POST /public-authorization`.
