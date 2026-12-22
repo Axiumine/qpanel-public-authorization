@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 
 import { throwErrorWrongUserInput } from '@axiumine/koa-utils/graphQL/throw/throwErrorWrongUserInput'
 import * as Sentry from '@sentry/node'
+import Keygrip from 'keygrip'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { createServer } from '../../src/app.mts'
@@ -14,15 +15,7 @@ import type { AppDeps } from '../../src/deps.mts'
 import type { GraphQLContext } from '../../src/graphQLPublic/context.mts'
 import { resolver } from '../../src/lib/graphql/resolver.mts'
 import { logError, logUncaught } from '../../src/lib/log.mts'
-import {
-  exitAfterFlush,
-  FLUSH_TIMEOUT_MS,
-  type SentryApi,
-  startSentry,
-  watchUncaught,
-  WITHHELD,
-  withholdText
-} from '../../src/lib/observability.mts'
+import { exitAfterFlush, FLUSH_TIMEOUT_MS, type SentryApi, startSentry, watchUncaught } from '../../src/lib/observability.mts'
 
 const DSN = 'https://public@127.0.0.1:9/1'
 
@@ -66,20 +59,6 @@ const SAID_NOTHING = {
   }
 }
 
-describe('withholdText', () => {
-  it('replaces every exception message and drops every other text, the request and the user, keeping the class and the frames', () => {
-    expect(WITHHELD).toBe('[Filtered]')
-    expect(withholdText(talkativeEvent())).toStrictEqual(SAID_NOTHING)
-  })
-
-  it('adds no exception to an event without one, and leaves the event it was given alone', () => {
-    const event: Sentry.ErrorEvent = { type: undefined, message: 'text', level: 'error' }
-
-    expect(withholdText(event)).toStrictEqual({ type: undefined, level: 'error' })
-    expect(event.message).toBe('text')
-  })
-})
-
 describe('startSentry', () => {
   it.each([
     ['no DSN', {}],
@@ -99,17 +78,36 @@ describe('startSentry', () => {
 
     startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
 
-    expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({ maxIncomingRequestBodySize: 'none' })
+    expect(sentry.httpIntegration).toHaveBeenCalledExactlyOnceWith({
+      maxIncomingRequestBodySize: 'none',
+      trackIncomingRequestsAsSessions: false
+    })
     expect(sentry.onUnhandledRejectionIntegration).toHaveBeenCalledExactlyOnceWith({ mode: 'none' })
     expect(sentry.init).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         dsn: DSN,
         environment: 'staging',
-        integrations: [{ name: 'Http' }, { name: 'OnUnhandledRejection' }],
+        integrations: expect.any(Function),
         enableLogs: false,
         enableMetrics: false
       })
     )
+  })
+
+  it('keeps the shared integrations and the silent rejection handler, and drops the process session of the SDK', () => {
+    const sentry = fakeSentry()
+
+    startSentry({ DSN, NODE_ENV: 'staging' }, sentry as unknown as SentryApi)
+
+    const [[options]] = sentry.init.mock.calls as unknown as [
+      [{ integrations: (defaults: { name: string }[]) => { name: string }[] }]
+    ]
+
+    expect(options.integrations([{ name: 'ProcessSession' }, { name: 'Console' }])).toStrictEqual([
+      { name: 'Console' },
+      { name: 'Http' },
+      { name: 'OnUnhandledRejection' }
+    ])
   })
 })
 
@@ -314,6 +312,8 @@ describe('with the real SDK', () => {
   }
 
   beforeAll(() => {
+    // A release in the environment (a CI run has `GITHUB_SHA`) is what makes the SDK count every request as a session.
+    vi.stubEnv('SENTRY_RELEASE', 'a-release-the-environment-names')
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
   })
 
@@ -325,6 +325,7 @@ describe('with the real SDK', () => {
         if (!before.get(event)?.includes(listener)) process.removeListener(event, listener)
       }
     }
+    vi.unstubAllEnvs()
     vi.restoreAllMocks()
   })
 
@@ -355,9 +356,34 @@ describe('with the real SDK', () => {
     const sent = JSON.stringify(envelopes)
 
     expect(events).toHaveLength(1)
-    expect(events[0]).toMatchObject({ exception: { values: [{ type: 'Error', value: WITHHELD }] } })
+    expect(events[0]).toMatchObject({ exception: { values: [{ type: 'Error', value: '[Filtered]' }] } })
     expect(sent).not.toContain('Tr0ub4dor')
     expect(sent).not.toContain('0f8fad5b-d9cb-469f-a165-70867728950e')
+  })
+
+  // ADR-028: errors and nothing else. A session is sent apart from the events, so it is the envelopes that are read.
+  it('sends events alone for a served request: no session for it, none for the process', async () => {
+    const service = createHttpServer((request, response) => {
+      request.resume().on('end', () => response.end())
+    })
+
+    await new Promise<void>((resolve) => service.listen(0, '127.0.0.1', resolve))
+
+    try {
+      await fetch(`http://127.0.0.1:${String((service.address() as AddressInfo).port)}/`, { method: 'POST', body: 'a body' })
+    } finally {
+      service.close()
+    }
+
+    await Sentry.flush(FLUSH_TIMEOUT_MS)
+
+    const types = (envelopes as [unknown, [{ type: string }, unknown][]][]).flatMap(([, items]) =>
+      items.map(([header]) => header.type)
+    )
+
+    // A client report is the SDK's count of what it dropped, by category: no text.
+    expect(types).not.toEqual([])
+    expect(types.filter((type) => type !== 'event' && type !== 'client_report')).toEqual([])
   })
 
   it('sends an error nothing caught', async () => {
@@ -370,7 +396,7 @@ describe('with the real SDK', () => {
 
   it('sends an error that reaches the Koa app only when its status is a server error', async () => {
     const { app, apollo } = await createServer({
-      keygripKeys: ['made-up'],
+      keygrip: new Keygrip(['made-up']),
       introspection: false,
       trustProxy: false
     } as unknown as AppDeps)

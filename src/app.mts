@@ -4,8 +4,6 @@ import { ApolloServer } from '@apollo/server'
 import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHttpServer'
 import { koaMiddleware } from '@as-integrations/koa'
 import { createKoaErrorHandler } from '@axiumine/koa-utils/koa/createKoaErrorHandler'
-import { KEYGRIP_ALGORITHM } from '@axiumine/qpanel-common/session/keygrip'
-import Keygrip from 'keygrip'
 import Koa from 'koa'
 import bodyParser from 'koa-bodyparser'
 
@@ -49,7 +47,7 @@ export async function createServer(deps: AppDeps): Promise<ServerHandles> {
   // only the LAST entry, the one nginx appended: whatever the client put in front of it is ignored.
   app.proxy = deps.trustProxy
   app.maxIpsCount = 1
-  app.keys = new Keygrip([...deps.keygripKeys], KEYGRIP_ALGORITHM)
+  app.keys = deps.keygrip
   app.on('error', (error: unknown) => {
     if (errorStatus(error) >= 500) logError('Request failed', error)
   })

@@ -3,9 +3,17 @@ import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
 import { createDatabase } from '@axiumine/qpanel-common/db/createDatabase'
-import { readKek, readKeygrip } from '@axiumine/qpanel-common/session/keygrip'
+import {
+  createKeygripRing,
+  KEYGRIP_ALGORITHM,
+  KEYGRIP_POLL_MS,
+  readKek,
+  readKeygrip,
+  watchKeygrip
+} from '@axiumine/qpanel-common/session/keygrip'
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
 import { createSessionSigner, sessionVerifyKeyOf } from '@axiumine/qpanel-common/session/sessionSignature'
+import Keygrip from 'keygrip'
 
 import { createServer, ENDPOINT } from './app.mts'
 import { type Config, loadConfig } from './config.mts'
@@ -54,10 +62,14 @@ async function listen(server: Server, { port, host }: Pick<Config, 'port' | 'hos
  * server and listens. Whatever fails on the way releases what was opened before it and rejects with the cause, so the process
  * leaves with a non-zero code instead of half a service.
  *
+ * A rotation of the signing keys needs no restart: the Keygrip record is polled every `keygripPollMs` (the tests shorten it)
+ * and the new keys replace the old ones in the one `Keygrip` the app signs with (`createKeygripRing`). A poll that fails
+ * is logged and keeps the keys the service has. A new `KEYGRIP_KEK` comes from the environment, so it still needs a restart.
+ *
  * ⚠️ `env` is `process.env` in the service. koa-utils builds its Redis client from `process.env` when it is first imported, so
  * the Redis variables must be in `process.env`; `REDIS_KEY`, `DATABASE_URL` and the rest are read from `env` here.
  */
-export async function start(env: NodeJS.ProcessEnv, output: Output): Promise<Service> {
+export async function start(env: NodeJS.ProcessEnv, output: Output, keygripPollMs: number = KEYGRIP_POLL_MS): Promise<Service> {
   const config = loadConfig(env)
   // S-01, ADR-053: the readers (resource, logout) are given the public key of this signing key. A writer that finds one set and wrong stops here,
   // loudly, instead of signing sessions that no reader would accept.
@@ -85,13 +97,15 @@ export async function start(env: NodeJS.ProcessEnv, output: Output): Promise<Ser
     cleanups.push(() => db.destroy())
 
     // A service that cannot unwrap the signing keys refuses to boot: it would sign cookies its siblings cannot verify.
-    const keygrip = await readKeygrip(redis.client, keys, kek)
+    const record = await readKeygrip(redis.client, keys, kek)
+    const ring = createKeygripRing(record.keys)
+    cleanups.push(() => Promise.resolve(ring.stop()))
 
     const deps: AppDeps = {
       db,
       redis: redis.client,
       keys,
-      keygripKeys: keygrip.keys.map((key) => key.material),
+      keygrip: new Keygrip(ring.materials, KEYGRIP_ALGORITHM),
       passwords: createPasswordHasher(),
       introspection: config.introspection,
       trustProxy: config.trustProxy
@@ -101,8 +115,24 @@ export async function start(env: NodeJS.ProcessEnv, output: Output): Promise<Ser
 
     const port = await listen(httpServer, config)
     output.print(
-      `Serving http://${config.host}:${String(port)}${ENDPOINT} (Keygrip key set version ${String(keygrip.version)}).\n`
+      `Serving http://${config.host}:${String(port)}${ENDPOINT} (Keygrip key set version ${String(record.version)}).\n`
     )
+
+    const watcher = watchKeygrip({
+      client: redis.client,
+      keys,
+      kek,
+      service: APPLICATION_NAME,
+      intervalMs: keygripPollMs,
+      version: record.version,
+      onChange: (change) => {
+        ring.use(change.keys)
+      },
+      onError: (error) => {
+        logError('Keygrip reload failed', error)
+      }
+    })
+    cleanups.push(() => watcher.stop())
 
     // Last, once the service is up: a setup token printed for a service that then failed to listen would be a token for nothing.
     await announceSetupToken(deps, output)

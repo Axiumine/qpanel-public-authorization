@@ -39,12 +39,12 @@
     "@apollo/server": "^5.5.1",
     "@as-integrations/koa": "^3.0.0",
     "@axiumine/koa-utils": "^12.0.0",
-    "@axiumine/qpanel-common": "^0.16.0",
+    "@axiumine/qpanel-common": "^0.17.3",
     "@node-rs/bcrypt": "^2.0.0",
     "@sentry/node": "10.78.0",
     "graphql": "^16.14.2",
     "keygrip": "^1.1.0",
-    "koa": "^3.2.1",
+    "koa": "^3.3.1",
     "koa-bodyparser": "^4.4.1",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
@@ -79,7 +79,7 @@
     "vitest": "^5.1.0"
   },
   "resolutions": {
-    "minimatch@npm:~10.2.4": "npm:^11.0.9",
+    "minimatch@npm:~10.2.4": "npm:^11.0.10",
     "qs@npm:6.15.1": "npm:^6.17.1",
     "tar@npm:^7.5.7": "npm:^8.0.5",
     "@graphql-tools/utils": "^12.1.0"

@@ -182,6 +182,11 @@ At boot the service connects to Redis and PostgreSQL, reads the Keygrip signing 
 `Serving http://<host>:<port>/public-authorization (Keygrip key set version <n>).`. `SIGTERM` and `SIGINT` drain the HTTP server, then
 close the PostgreSQL pool and Redis. The Keygrip key set is seeded and rotated with `yarn keygrip` in `qpanel-db-setup`.
 
+A rotation needs no restart. The service reads the record again every 10 seconds (`KEYGRIP_POLL_MS`) and starts to sign with a new
+key 60 seconds after it was created (`KEYGRIP_SIGN_DELAY_MS`), when every service that verifies cookies has it. A read that fails
+is logged and keeps the last keys. `yarn keygrip status` in `qpanel-db-setup` lists the version each service holds. A new
+`KEYGRIP_KEK` still needs a restart.
+
 ## Checks
 
 | Command | What |

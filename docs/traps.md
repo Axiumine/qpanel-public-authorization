@@ -23,7 +23,7 @@ src/app.mts              Koa + Apollo: error handler, body parser, POST-only end
 src/config.mts           the environment, read once; messages name a variable, never a value
 src/env.mts              the env-file loader (workspace shared file, then the repo's own), never overriding an exported value
 src/redis.mts            koa-utils' Redis client, imported dynamically after the env files are loaded
-src/deps.mts             what every resolver gets: db, redis, keyspace, signing keys
+src/deps.mts             what every resolver gets: db, redis, keyspace, Keygrip
 src/graphQLPublic/       context, schema, queries/, mutations/, types/ (one file per field, wrapped by `resolver()`)
 src/lib/                 plain functions with no GraphQL in them: admin/, auth/, audit/, graphql/, http/, log
 test/unit/               no datastore
@@ -42,8 +42,9 @@ never appear in a message. `describeError` prints a name and a message only for 
 plaintext the service ever prints is the setup token, once, through `Output.print` (`src/start.mts`). Semgrep (`semgrep/custom.yml`) checks it.
 
 ⚠️ **Sentry gets no error text, and a process error is one line.** `logError` (`src/lib/log.mts`) is the report point;
-`src/lib/observability.mts` starts Sentry (only with a `DSN`), where `withholdText` removes every text, the request and the user before
-qpanel-common's scrubber (`TODO(common)`) and every transaction is dropped. Uncaught errors belong to `watchUncaught`, installed first in
+`src/lib/observability.mts` starts Sentry (only with a `DSN`), where `withholdText` of qpanel-common removes every text, the request
+and the user before its scrubber, every transaction is dropped and no session is sent: `withoutSessionIntegrations` takes out the
+process session, so `integrations` must stay a function (a test reads the envelope types). Uncaught errors belong to `watchUncaught`, installed first in
 `index.mts`: one line with name and code, events flushed, exit 1. The SDK's rejection mode stays `'none'`, and Apollo keeps
 `stopOnTerminationSignals: false`.
 
@@ -78,6 +79,11 @@ changed. Do not drop it.
 
 ⚠️ **The email and password rules and the `email-confirm` limit are qpanel-common's** (0.3.0: `auth/credentials`, `RATE_LIMITS.emailConfirm`), shared with the
 resource service and the SPA. Never copy them back here: a change to a rule or a sentence is a release of qpanel-common and a range bump in every consumer.
+
+⚠️ **One `Keygrip` for the life of the service.** `keygrip` keeps a reference to the array it is given, and
+`createKeygripRing` of qpanel-common replaces its content when `watchKeygrip` hands over a new key set. Never copy that array or build a
+second `Keygrip`: a rotation would stop reaching the cookies. A key younger than `KEYGRIP_SIGN_DELAY_MS` verifies and does not
+sign, and the watch does not call again when the delay ends: the timer of the ring does.
 
 ## Startup and environment
 

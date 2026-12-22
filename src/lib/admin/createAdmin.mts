@@ -1,9 +1,9 @@
 import type { Database } from '@axiumine/qpanel-common/db/schema'
+import type { ClientInfo } from '@axiumine/qpanel-common/http/client'
 import type { Kysely } from 'kysely'
 import pg from 'pg'
 
 import { writeAuditEvent } from '../audit/writeAuditEvent.mts'
-import type { ClientInfo } from '../http/client.mts'
 
 /** PostgreSQL's SQLSTATE for a unique violation: the admin row's primary key is `id = 1`, so a second insert fails with it. */
 const UNIQUE_VIOLATION = '23505'

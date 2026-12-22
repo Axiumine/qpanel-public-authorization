@@ -1,11 +1,12 @@
 import type { AddressInfo } from 'node:net'
 
+import Keygrip from 'keygrip'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createServer, ENDPOINT, MAX_RECURSIVE_SELECTIONS } from '../../src/app.mts'
 import type { AppDeps } from '../../src/deps.mts'
 
-const deps = { keygripKeys: ['made-up'], introspection: true, trustProxy: false } as unknown as AppDeps
+const deps = { keygrip: new Keygrip(['made-up']), introspection: true, trustProxy: false } as unknown as AppDeps
 
 // src/index.mts owns the signals. Apollo's own handlers (installed unless NODE_ENV is `test`) would stop the server a second
 // time behind its back, a stop that never answers, and then raise the signal again.
