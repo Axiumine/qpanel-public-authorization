@@ -2,10 +2,10 @@ import { createRequire } from 'node:module'
 
 import { defineConfig } from 'vitest/config'
 
-// graphql throws "Cannot use GraphQLSchema from another module or realm" when two copies of it meet, and under vitest they do:
-// Vite resolves `graphql` for the sources to `index.mjs` (the `module` field), while Node resolves it, for Apollo, its koa
-// integration and koa-utils (which vitest leaves to Node), to `index.js` (`main`). Aliasing the bare name to the file Node
-// picks gives every importer the same copy, and `resolver()` can tell a GraphQLError of koa-utils' `throw*` helpers from a bug.
+// ⚠️ `graphql` must be one copy under vitest. graphql 17 ships a production build and a development one (`__dev__/`): vite
+// takes the development one for the code it transforms, while Apollo and koa-utils, which Node loads, get the production one.
+// Two copies of `GraphQLError` follow, and graphql refuses a schema built by one and served by the other. Aliasing the bare
+// name to the file Node resolves gives every importer the same copy. Plain Node has one copy: this is for vitest only.
 const graphqlEntry = createRequire(import.meta.url).resolve('graphql')
 const resolve = { alias: [{ find: /^graphql$/, replacement: graphqlEntry }] }
 

@@ -1,6 +1,6 @@
 # qpanel-public-authorization
 
-qPanel's front door: a Koa 3 + Apollo Server 5 GraphQL service, port **4141**, endpoint `/public-authorization`. It serves what needs no session:
+qPanel's front door: a Koa 3 + Apollo Server 6 GraphQL service, port **4141**, endpoint `/public-authorization`. It serves what needs no session:
 whether an admin exists, first-run setup, login, email-change confirmation. Not published, not imported by anyone; the template the other three services copy.
 
 Workspace rules (git flow, secrets, gates, CI, auth model) are in `../../CLAUDE.md`; they are not repeated here.
