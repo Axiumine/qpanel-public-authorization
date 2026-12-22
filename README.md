@@ -71,6 +71,7 @@ characters). The email is stored trimmed and lower-case.
    session too, and answers `500`.
 
 `rememberMe: true` (the boolean, nothing else) makes the session last 30 days instead of 1, counted from this login and never extended.
+The refresh cookie's `maxAge` is the same span (`src/lib/auth/setRefreshCookie.mts` overrides koa-utils' fixed 90 days).
 
 ## The session a setup or a login opens
 

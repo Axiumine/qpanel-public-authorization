@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { auditEventsFor } from '../support/audit.mts'
 import { newTestClient, type TestClient } from '../support/client.mts'
-import { parseSetCookies, verifiedRefreshToken } from '../support/cookies.mts'
+import { lifetimeSeconds, parseSetCookies, verifiedRefreshToken } from '../support/cookies.mts'
 import { openTestDatabase, useEmptyAdminTable } from '../support/db.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
 import { createTestDeps, listenTestServer, postGraphQL, type TestDeps, type TestServer } from '../support/server.mts'
@@ -60,6 +60,14 @@ function login(client: TestClient, input: { email?: string; password?: string; r
 }
 
 describe('loginAdmin with the right credentials', () => {
+  it('keeps the refresh cookie for 30 days when the admin asked to be remembered', async () => {
+    const response = await login(newTestClient('login-remembered'), { rememberMe: true })
+    const cookies = parseSetCookies(response.headers)
+
+    expect(cookies).toHaveLength(2)
+    for (const cookie of cookies) expect(Math.abs(lifetimeSeconds(cookie) - 30 * 24 * 60 * 60)).toBeLessThan(60)
+  })
+
   it('opens a session: the access token in the payload, the signed refresh cookie, one audit event', async () => {
     const client = newTestClient('login-ok')
 
@@ -75,6 +83,8 @@ describe('loginAdmin with the right credentials', () => {
       expect(cookie.attributes).toContain('httponly')
       expect(cookie.attributes).toContain('samesite=strict')
       expect(cookie.attributes).not.toContain('secure')
+      // Kept for the 1-day cap of a session that was not asked to be remembered. `expires` has whole seconds.
+      expect(Math.abs(lifetimeSeconds(cookie) - 24 * 60 * 60)).toBeLessThan(60)
     }
     const refreshToken = verifiedRefreshToken(cookies, deps.keygripKeys)
     expect(refreshToken).toMatch(/^[0-9a-f-]{36}$/)
