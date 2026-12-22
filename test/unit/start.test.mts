@@ -355,7 +355,7 @@ describe('start, the Keygrip watch', () => {
 
     options.onError(new Error('the record cannot be read'))
 
-    expect(log).toHaveBeenCalledExactlyOnceWith('Keygrip reload failed: Error: the record cannot be read')
+    expect(log).toHaveBeenCalledExactlyOnceWith('Signing key reload failed: Error: the record cannot be read')
   })
 
   it('stops the watch with the rest, which takes the service off the list of holders', async () => {

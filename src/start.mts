@@ -129,7 +129,7 @@ export async function start(env: NodeJS.ProcessEnv, output: Output, keygripPollM
         ring.use(change.keys)
       },
       onError: (error) => {
-        logError('Keygrip reload failed', error)
+        logError('Signing key reload failed', error)
       }
     })
     cleanups.push(() => watcher.stop())
