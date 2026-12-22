@@ -56,13 +56,14 @@ process session, so `integrations` must stay a function (a test reads the envelo
 
 ## Login, setup and email change
 
-⚠️ **`confirmEmailChange` consumes its token last.** The order is the rate limit, the lookup (`readEmailChangeToken` does not consume),
-the row plus its `email_changed` audit event in one transaction (`changeAdminEmail`), `revokeAllSessions`, and only then
-`deleteEmailChangeToken`: a failure after the row changed leaves the link valid, so a second click finishes the change. Do not move the
-delete up. Every refusal (unknown, used, expired, empty, a new address outside `normalizeEmail`'s form, no admin row, a password changed
+⚠️ **`confirmEmailChange` consumes its token last.** The order is the rate limit; then one transaction (`changeAdminEmail`): the lookup
+(`readEmailChangeToken`, which does not consume and locks the `email_change` row), the `admin` row, its `email_changed` audit event;
+then `revokeAllSessions`, and only then `deleteEmailChangeToken`: a failure after the row changed leaves the link valid, so a second
+click finishes the change. Do not move the delete up or into the transaction. Lock the pending change before the `admin` row. Every
+refusal (unknown, used, replaced, expired, empty, a new address outside `normalizeEmail`'s form, no admin row, a password changed
 since the request, an admin address that is neither the old nor the new one) is the one `400` "This link is invalid or has expired.";
 never say which. A new address that `normalizeEmail` would change is refused on purpose: written to `admin.email` it could never match a
-login, and the only admin would be locked out.
+login, and the only admin would be locked out. The pending change is in PostgreSQL because whoever can write to Redis could invent one.
 
 ⚠️ **Login reads the admin row again once the session is stored** (`issueSession`'s `confirm`) and ends the session if the email or hash
 changed. Do not drop it.

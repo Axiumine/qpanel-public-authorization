@@ -317,29 +317,40 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@axiumine/qpanel-common@npm:^0.17.3":
-  version: 0.17.3
-  resolution: "@axiumine/qpanel-common@npm:0.17.3"
+"@axiumine/qpanel-common@npm:^0.18.1":
+  version: 0.18.2
+  resolution: "@axiumine/qpanel-common@npm:0.18.2"
   dependencies:
     "@types/pg": "npm:^8.23.1"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
-  checksum: 10c0/a1ce3129f272b736ca6e9c92d74fc4f69b92e724947e4eaabef2155929e65f77dc1584b61ea8035bb73d26fe67a55f14385d3ac8c1c80868e2d9d3f4adb16b3b
+  checksum: 10c0/1ed057176d0b9fa48273c5f7943af3d525da23991cf31a18d29cccc7075a08cec83d7196574ba187b22f80591e1505cc2a0affd35c90946f26b7efb822fe0dba
   languageName: node
   linkType: hard
 
-"@axiumine/qpanel-db-setup@npm:^0.11.0":
-  version: 0.11.0
-  resolution: "@axiumine/qpanel-db-setup@npm:0.11.0"
+"@axiumine/qpanel-common@npm:^0.19.0":
+  version: 0.19.0
+  resolution: "@axiumine/qpanel-common@npm:0.19.0"
   dependencies:
-    "@axiumine/qpanel-common": "npm:^0.17.3"
+    "@types/pg": "npm:^8.23.1"
+    kysely: "npm:^0.29.9"
+    pg: "npm:^8.23.1"
+  checksum: 10c0/bb38ea3d3ef9900a80e9738a4267a97335944e77d4fd2cfab4d51b3fd45e28ce23b3892a48e83aece4851a4763785891e6b2899dff2a55260b78cd21a4cb28f4
+  languageName: node
+  linkType: hard
+
+"@axiumine/qpanel-db-setup@npm:^0.13.0":
+  version: 0.13.0
+  resolution: "@axiumine/qpanel-db-setup@npm:0.13.0"
+  dependencies:
+    "@axiumine/qpanel-common": "npm:^0.18.1"
     "@node-rs/bcrypt": "npm:^2.0.0"
     kysely: "npm:^0.29.9"
     pg: "npm:^8.23.1"
     redis: "npm:^6"
   bin:
     qpanel-db-setup: dist/src/bin.mjs
-  checksum: 10c0/cd6c5cfeebc1dda9dc49106d766c1a229bb12013f551a7ca9019123d1e0aead014db5fe37f48f4bd938699c6d62239a6b091d630a8658346d60410069e848915
+  checksum: 10c0/8ef8780414218de93f3935ca5d3e28761738b07becbb87b988234a3d8d79f10f7e81c39ca7a183910dca755cc08f1c3e9a85a09391718d5d435280c830cae8bf
   languageName: node
   linkType: hard
 
@@ -5089,8 +5100,8 @@ __metadata:
     "@as-integrations/koa": "npm:^3.0.0"
     "@axiumine/eslint-config-be": "npm:^2.0.1"
     "@axiumine/koa-utils": "npm:^12.0.0"
-    "@axiumine/qpanel-common": "npm:^0.17.3"
-    "@axiumine/qpanel-db-setup": "npm:^0.11.0"
+    "@axiumine/qpanel-common": "npm:^0.19.0"
+    "@axiumine/qpanel-db-setup": "npm:^0.13.0"
     "@eslint/eslintrc": "npm:^3.3.5"
     "@eslint/js": "npm:^10.0.1"
     "@node-rs/bcrypt": "npm:^2.0.0"
