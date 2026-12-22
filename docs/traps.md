@@ -126,11 +126,11 @@ no test can tell apart gets a `// Stryker disable next-line` with the argument b
 
 ## CI, gates and dependencies
 
-- **`resolutions` pins `@graphql-tools/utils` to ^12.1.0**: `@apollo/server` 5.5.2 allows only `>=12.0.0 <12.0.2`, and 12.0.1 carries a HIGH
-  advisory (CVE-2026-114604, trivy blocks the push). The Apollo suite passes on 12.1.0. Drop the pin once Apollo's range moves.
+- **`@as-integrations/koa` 3.0.0 still names Apollo Server 5 as its peer**, so `yarn install` warns. It runs on Apollo Server 6 and
+  the HTTP tests cover it; do not pin Apollo back for the warning.
 - **CI builds the real schema** (README, "CI"): `gates.yml` starts PostgreSQL 18.7 and a three-master Redis cluster, runs `sql/bootstrap.sql` of the
   devDependency `@axiumine/qpanel-db-setup` with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`, and runs `yarn test:cov`
-  and `yarn test:mutation` in full, as the hooks do. There is no `test:unit`, no `test:mutation:ci` and no hand copy of the schema: never add one back.
+  (and, on a `v*` tag, `yarn test:mutation`) in full. There is no `test:unit`, no `test:mutation:ci` and no hand copy of the schema: never add one back.
   A new migration reaches CI by a release of qpanel-db-setup and a range bump here (Dependabot ignores the package). `gates.yml` is not
   byte-identical to the other packages' one; its Redis steps are qpanel-common's, so change them in step by hand.
 - **semgrep is native, trivy needs a writable cache**: if `~/.cache/trivy/db` is owned by root, run it with `TRIVY_CACHE_DIR` elsewhere.

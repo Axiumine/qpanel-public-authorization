@@ -58,7 +58,8 @@ export async function createServer(deps: AppDeps): Promise<ServerHandles> {
     plugins: [ApolloServerPluginDrainHttpServer({ httpServer })],
     csrfPrevention: true,
     introspection: deps.introspection,
-    hideSchemaDetailsFromClientErrors: !deps.introspection,
+    // Without introspection, no "Did you mean" either: GraphQL.js would name the schema in validation and coercion errors.
+    validationOptions: { hideSuggestions: !deps.introspection },
     includeStacktraceInErrorResponses: false,
     maxRecursiveSelections: MAX_RECURSIVE_SELECTIONS,
     validationRules: [singleRootField],

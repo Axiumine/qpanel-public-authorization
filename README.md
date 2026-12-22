@@ -3,7 +3,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/qpanel-public-authorization/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/qpanel-public-authorization)
 
 qPanel's front door: the one GraphQL service that needs no session. It tells the SPA whether the instance has an admin yet, runs
-the first-run setup, logs the admin in and confirms an email change. Koa 3 + Apollo Server 5, port **4141**, endpoint `POST /public-authorization`.
+the first-run setup, logs the admin in and confirms an email change. Koa 3 + Apollo Server 6, port **4141**, endpoint `POST /public-authorization`.
 Part of the [qPanel workspace](../../README.md); the architecture and the auth model are in its `docs/`.
 
 ## What it serves
@@ -194,12 +194,12 @@ is logged and keeps the last keys. `yarn keygrip status` in `qpanel-db-setup` li
 |---|---|
 | `yarn lint:check`, `yarn typecheck` | ESLint + Prettier, and `tsc` over `src/` and `test/` |
 | `yarn test`, `yarn test:cov` | the unit tests (no datastore) and the integration suite: the real server on an ephemeral port, the `qpanel_test` database as `qpanel_test_app`, the Redis cluster as `qpanel_dev` under `qpanel_dev:test:<run id>:`. `test:cov` gates 100% on all four metrics |
-| `yarn test:mutation` | Stryker over the unit and integration suites, break threshold 100, then the infrastructure check ("Mutation gate"; `pre-push` and CI only) |
+| `yarn test:mutation` | Stryker over the unit and integration suites, break threshold 100, then the infrastructure check ("Mutation gate"; CI on a `v*` tag only) |
 | `yarn semgrep:ci` | the vendored packs and `semgrep/custom.yml`, over `src/` |
 
 Qodana runs once per release in CI (parent ADR-057); there is no local Qodana gate.
 
-Mutation testing (`yarn test:mutation`) is run by `pre-push` and CI, never by hand. The integration suite needs the schema in
+Mutation testing (`yarn test:mutation`) is run by CI on a `v*` tag only, never by hand. The integration suite needs the schema in
 `qpanel_test`: apply it from `qpanel-db-setup` with `yarn migrate:up --test` (that repo's own tests reset it).
 
 ## Mutation gate
@@ -229,9 +229,10 @@ a test as a plain 500, and a mutant that timed out has no reason. The limit on w
 
 ## CI
 
-`.github/workflows/gates.yml` runs on the owner's self-hosted runners with no secret, and runs the same gates as the local hooks:
-semgrep, trivy, lint, typecheck, `yarn test:cov` (100% on four metrics, integration suite included) and `yarn test:mutation`
-(score 100). Nothing is weaker than its hook.
+The hooks run no test (owner, 2026-12-22): `pre-commit` is the secret guard and lint, `pre-push` semgrep, trivy, lint and types.
+Run `yarn test:cov` yourself before a push. `.github/workflows/gates.yml` runs on the owner's self-hosted runners with no secret:
+semgrep, trivy, lint, typecheck and `yarn test:cov` (100% on four metrics, integration suite included) on every pull request and
+on `main`, and `yarn test:mutation` (score 100) on a `v*` tag only.
 
 A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
 trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
@@ -247,8 +248,8 @@ The integration suite needs the real schema and a Redis cluster, so the job star
   ACL user with the rules of `qpanel-db-setup`'s `redis/bootstrap-acl.sh`, so a multi-key command fails with `CROSSSLOT` in CI and not
   in production. The steps are `qpanel-common`'s; keep them in step by hand. The cluster is removed in an `always()` step.
 
-Every password in the workflow is a throwaway one for datastores that live and die with the job. The pre-commit and pre-push hooks run
-the same gates locally against the real `qpanel_test` database and the LAN Redis cluster.
+Every password in the workflow is a throwaway one for datastores that live and die with the job. Locally, `yarn test:cov` runs
+against the real `qpanel_test` database and the LAN Redis cluster.
 
 ## Security
 
