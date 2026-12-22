@@ -1,5 +1,5 @@
-# The gates of this package, run on GitHub — the second caller of the gates the
-# .githooks/ hooks run locally: the same commands, on a second machine.
+# The gates of this package, run on GitHub: the light gates the .githooks/ hooks run locally, the tests with 100% coverage on
+# every pull request and on main, and mutation testing on a `v*` tag only (owner, 2026-12-22).
 #
 # ⚠️ Every job but `approval` runs on the owner's self-hosted runners and never on a GitHub-hosted image:
 # `runs-on: [self-hosted, Linux, X64]`. `approval` only echoes: it runs on the org runner `app1`, and on
@@ -14,7 +14,7 @@
 #
 # ⚠️ Every `uses:` is pinned to a commit SHA, not a tag: a tag is mutable.
 #
-# Six of the pre-push gates run here, in the hook's own order. The ones that do not:
+# The pre-push gates run here, in the hook's own order, then the tests. What does not run in this job:
 #
 #   Qodana    — needs a JetBrains Cloud token this repository does not hold. It stays
 #               a local-only gate; the hook is still the only place it runs.
@@ -35,8 +35,8 @@
 # `qpanel_test_migrator`. There is no hand copy of a table or a role in this repository. A new migration reaches this job after a
 # release of that package and a range bump here, like `qpanel-common`.
 #
-# ⚠️ Coverage and mutation run in full, exactly as the local hooks run them: this package declares no `test:unit` and no
-# `test:mutation:ci`, and no gate below is weaker than its hook.
+# ⚠️ Coverage and mutation run in full, here and nowhere else: this package declares no `test:unit` and no
+# `test:mutation:ci`.
 #
 # Pre-scaffold: a package repo with no package.json yet has nothing to install or run. The
 # job says so, skips every step after it, and passes. The moment package.json exists every
@@ -419,7 +419,8 @@ jobs:
           if-no-files-found: error
 
       - name: Gate 6 - mutation score 100 (yarn test:mutation)
-        if: steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
+        # Mutation on a release tag only (owner, 2026-12-22).
+        if: startsWith(github.ref, 'refs/tags/v') && steps.docs.outputs.docs_only != 'true' && steps.scaffold.outputs.present == 'true'
         run: yarn test:mutation
 
       # The cluster is thrown away whatever happened above, cancelled and failed runs included.
