@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { auditEventsFor } from '../support/audit.mts'
 import { newTestClient } from '../support/client.mts'
-import { parseSetCookies, verifiedRefreshToken } from '../support/cookies.mts'
+import { lifetimeSeconds, parseSetCookies, verifiedRefreshToken } from '../support/cookies.mts'
 import { openTestDatabase, useEmptyAdminTable } from '../support/db.mts'
 import { openRedisTestRun, type RedisTestRun } from '../support/redis.mts'
 import { createTestDeps, listenTestServer, postGraphQL, type TestDeps, type TestServer } from '../support/server.mts'
@@ -73,6 +73,8 @@ describe('setupAdmin with the right token', () => {
       expect(cookie.attributes).toContain('httponly')
       expect(cookie.attributes).toContain('samesite=strict')
       expect(cookie.attributes).not.toContain('secure')
+      // Kept for the 1-day cap of a session that was not asked to be remembered. `expires` has whole seconds.
+      expect(Math.abs(lifetimeSeconds(cookie) - 24 * 60 * 60)).toBeLessThan(60)
     }
     const refreshToken = verifiedRefreshToken(cookies, deps.keygripKeys)
     expect(refreshToken).toMatch(/^[0-9a-f-]{36}$/)

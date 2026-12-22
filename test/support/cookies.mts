@@ -28,6 +28,13 @@ export function parseSetCookies(headers: Headers): SetCookie[] {
   })
 }
 
+/** How many seconds from now the browser would keep the cookie, from its `expires` attribute. */
+export function lifetimeSeconds(cookie: SetCookie): number {
+  const expires = cookie.attributes.find((attribute) => attribute.startsWith('expires='))
+
+  return (Date.parse(expires?.slice('expires='.length) ?? '') - Date.now()) / 1000
+}
+
 /**
  * What `verifySignedRefreshToken` of koa-utils does in the services that read the cookie: the signature must verify, over
  * `refresh_token=<value>`, with a Keygrip built the same way. Answers the token it vouches for, or `undefined`.
