@@ -102,8 +102,8 @@ is public. In this order:
 4. **The pending change is deleted**, last, and the answer is `true`.
 
 ⚠️ The pending change goes after the sessions, not in the transaction of the row: a failure once the row has changed (a Redis timeout
-while the sessions end, a plain `500`) leaves the link valid, so opening it again finishes the job. The change is idempotent; the
-second run appends a second `email_changed` row. Nothing in Redis takes part in the pending change.
+while the sessions end, a plain `500`) leaves the link valid, so opening it again finishes the job. The change is idempotent: the
+second run writes no second `email_changed` row. Nothing in Redis takes part in the pending change.
 
 ## Audit trail
 
