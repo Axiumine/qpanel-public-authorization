@@ -99,7 +99,10 @@ export async function start(env: NodeJS.ProcessEnv, output: Output, keygripPollM
     // A service that cannot unwrap the signing keys refuses to boot: it would sign cookies its siblings cannot verify.
     const record = await readKeygrip(redis.client, keys, kek)
     const ring = createKeygripRing(record.keys)
-    cleanups.push(() => Promise.resolve(ring.stop()))
+    cleanups.push(() => {
+      ring.stop()
+      return Promise.resolve()
+    })
 
     const deps: AppDeps = {
       db,
