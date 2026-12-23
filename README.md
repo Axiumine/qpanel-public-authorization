@@ -230,13 +230,14 @@ a test as a plain 500, and a mutant that timed out has no reason. The limit on w
 
 ## CI
 
-The hooks run no test (owner, 2026-12-22): `pre-commit` is the secret guard and lint, `pre-push` semgrep, trivy, lint and types.
+The hooks run no test and no scan: `pre-commit` is the secret guard and lint of the staged files, `pre-push` lint and types.
 Run `yarn test:cov` yourself before a push. `.github/workflows/gates.yml` runs on the owner's self-hosted runners with no secret:
 semgrep, trivy, lint, typecheck and `yarn test:cov` (100% on four metrics, integration suite included) on every pull request and
 on `main`, and `yarn test:mutation` (score 100) on a `v*` tag only.
+A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
-A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` and CI run semgrep,
-trivy and lint only (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` runs lint
+alone, CI semgrep, trivy and lint (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
 
 The integration suite needs the real schema and a Redis cluster, so the job starts both, throwaway, for its own length:
 
