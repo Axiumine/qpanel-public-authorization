@@ -9,6 +9,7 @@ import type { Kysely } from 'kysely'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AppDeps } from '../../src/deps.mts'
+import { changeAdminEmail } from '../../src/lib/admin/changeAdminEmail.mts'
 import type { RedisStore } from '../../src/redis.mts'
 import { auditEventsFor } from '../support/audit.mts'
 import { newTestClient, type TestClient } from '../support/client.mts'
@@ -202,6 +203,35 @@ describe('confirmEmailChange with a pending token', () => {
     expect(await pendingChange(token)).toBeNull()
     expect(await readAccessSession(run.cluster, deps.keys, `access:${session.accessToken}`)).toBeUndefined()
     expect(await adminEmail()).toBe(NEW_EMAIL)
+    expect(await auditEventsFor(db, client.userAgent)).toHaveLength(1)
+  })
+
+  it('writes the row and its audit event once when a link is opened again before its pending change is deleted', async () => {
+    const { ip, userAgent } = newTestClient('confirm-again')
+    const change = { token: await issueToken(), client: { ip, userAgent } }
+    const rowWrittenAt = async () => (await db.selectFrom('admin').select('updatedAt').executeTakeFirstOrThrow()).updatedAt
+
+    expect(await changeAdminEmail(db, change)).toBe(true)
+    const first = await rowWrittenAt()
+    await pause()
+    expect(await changeAdminEmail(db, change)).toBe(true)
+
+    expect(await rowWrittenAt()).toEqual(first)
+    expect((await auditEventsFor(db, userAgent)).map((event) => event.detail)).toEqual([{ oldEmail, newEmail: NEW_EMAIL }])
+  })
+
+  it('audits one change when the same link is opened twice at the same moment', async () => {
+    const client = newTestClient('confirm-together')
+    const token = await issueToken()
+
+    const answers = await Promise.all([confirm(client, token), confirm(client, token), confirm(client, token)])
+
+    // The later ones find the change made (200), or its pending row deleted already (400).
+    expect(answers.map(({ status }) => status)).toContain(200)
+    expect(answers.every(({ status }) => status === 200 || status === 400)).toBe(true)
+    expect(await adminEmail()).toBe(NEW_EMAIL)
+    expect(await pendingChange(token)).toBeNull()
+    expect(await auditEventsFor(db, client.userAgent)).toHaveLength(1)
   })
 })
 

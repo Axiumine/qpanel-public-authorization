@@ -26,8 +26,8 @@ interface ConfirmEmailChangeArgs {
  * the new one) are one `400` with one message. The pending change is a row in PostgreSQL: nothing in Redis can make one.
  *
  * ⚠️ **The pending change is deleted last**, not in the transaction of the change: a failure after the row changed (a Redis
- * timeout while the sessions are revoked) leaves the link valid, so opening it again finishes the job. The change is idempotent;
- * the second run appends a second audit row.
+ * timeout while the sessions are revoked) leaves the link valid, so opening it again finishes the job. The change is idempotent:
+ * the second run writes neither the row nor a second audit event.
  */
 export const confirmEmailChange = {
   type: new GraphQLNonNull(GraphQLBoolean),
