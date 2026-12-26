@@ -59,8 +59,8 @@ export default {
    * Everything the service ships, its process wiring (src/index.mts) included.
    *
    * scripts/ is not listed: `mutate` names what the service ships. The gate's own tooling (coverage-audit.mjs,
-   * mutation-infra*.mjs) runs around this run, not in it; mutation-infra*.mjs are held to 100% coverage in
-   * vitest.config.mts and test/unit/mutationInfra.test.mts pins every message it knows and every way it fails.
+   * mutation-infra*.mjs) runs around this run, not in it; all of it is held to 100% coverage in vitest.config.mts, and
+   * test/unit/mutationInfra.test.mts pins every message mutation-infra.mjs knows and every way it fails.
    */
   mutate: ['src/**/*.mts']
 }
