@@ -232,8 +232,8 @@ a test as a plain 500, and a mutant that timed out has no reason. The limit on w
 
 The hooks run no test and no scan: `pre-commit` is the secret guard and lint of the staged files, `pre-push` lint and types.
 Run `yarn test:cov` yourself before a push. `.github/workflows/gates.yml` runs on the owner's self-hosted runners with no secret:
-semgrep, trivy, lint, typecheck and `yarn test:cov` (100% on four metrics, integration suite included) on every pull request and
-on `main`, and `yarn test:mutation` (score 100) on a `v*` tag only.
+semgrep, trivy, lint and typecheck on every pull request, on `main` and on a tag; `yarn test:cov` (100% on four metrics,
+integration suite included) on a pull request alone (parent ADR-096); `yarn test:mutation` (score 100) on a `v*` tag only.
 A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
 A change that only adds or edits Markdown runs no gate and no CodeQL analysis in CI, and lint alone in `pre-push` (workspace
