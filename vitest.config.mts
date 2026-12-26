@@ -28,8 +28,9 @@ export default defineConfig({
       // runs right after vitest, proves the list is complete.
       //
       // Do not add `all` or `extension` here: vitest 4 removed both from CoverageOptions and nothing reads them.
-      // The two scripts are the mutation gate's infrastructure check: a gate that is wrong is silent, so it is covered too.
-      include: ['src/**/*.mts', 'scripts/mutation-infra.mjs', 'scripts/mutation-infra-check.mjs'],
+      // scripts/ is what runs around the gates (the coverage audit, the mutation gate's infrastructure check): a gate that is
+      // wrong is silent, so it is covered too.
+      include: ['src/**/*.mts', 'scripts/**/*.mjs'],
       // No `exclude`: the process wiring (src/index.mts and scripts/mutation-infra-check.mjs) has tests too, which import
       // it in-process with what it wires faked. A file that could never have one would also be named in coverage-exempt.txt.
       reporter: ['text', 'text-summary', 'html', 'lcov'],
