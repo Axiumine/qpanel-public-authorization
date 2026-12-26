@@ -221,9 +221,9 @@ jobs:
           POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           export POSTGRES_PASSWORD
           echo "::add-mask::$POSTGRES_PASSWORD"
-          # Six connections of the app role for every Stryker worker, one worker a core, and 8 spare; 24 more for the
+          # Eight connections of the app role for every Stryker worker, one worker a core, and 8 spare; 24 more for the
           # server (the step below sets the role's limit). Set at the start: a restart would publish the port again.
-          server=$(($(nproc) * 6 + 8 + 24))
+          server=$(($(nproc) * 8 + 8 + 24))
 
           for attempt in $(seq 1 10); do
             if docker run -d --name "$name" -e POSTGRES_PASSWORD -p 127.0.0.1::5432 "$image" -c "max_connections=$server" > /dev/null; then
