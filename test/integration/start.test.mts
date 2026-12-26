@@ -61,6 +61,27 @@ afterAll(async () => {
 // Booting reads the admin table (to decide whether to announce a setup token), so every test of this file holds the admin lock.
 useEmptyAdminTable(() => db)
 
+/**
+ * `start` on a port named beforehand. Between the probe's close and the bind the port is nobody's, and a port 0 listener of
+ * another test file, or a connection the boot itself opens, may get it: then another port is asked for.
+ */
+async function startOnFreePort() {
+  for (let attempt = 1; ; attempt++) {
+    const probe: Server = createNetServer()
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve))
+    const { port } = probe.address() as { port: number }
+    await new Promise((resolve) => probe.close(resolve))
+
+    try {
+      return { port, service: await start(envFor({ PORT: String(port) }), output) }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || attempt === 5) {
+        throw error
+      }
+    }
+  }
+}
+
 describe('start', () => {
   it('releases what it opened and rejects when the Keygrip record is not in Redis', async () => {
     await expect(start(envFor(), output)).rejects.toThrow(/^No Keygrip key set in Redis/)
@@ -158,12 +179,7 @@ describe('start', () => {
     })
 
     it('listens on the port and the address it is configured with, and on no other', async () => {
-      const probe: Server = createNetServer()
-      await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve))
-      const { port } = probe.address() as { port: number }
-      await new Promise((resolve) => probe.close(resolve))
-
-      const service = await start(envFor({ PORT: String(port) }), output)
+      const { port, service } = await startOnFreePort()
 
       try {
         expect(service.port).toBe(port)
