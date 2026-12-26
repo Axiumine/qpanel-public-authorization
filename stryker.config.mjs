@@ -55,18 +55,12 @@ export default {
    * it again by walking up from the sandbox to this repo (test/support/env.mts).
    */
   ignorePatterns: ['.qodana', 'coverage', 'dist', '.env', '.env.*'],
-  mutate: [
-    'src/**/*.mts',
-    /*
-     * src/index.mts is the process wiring: it loads the env files, calls start() and stops it on a signal. Everything it
-     * decides lives in src/start.mts, which IS mutated. Killing a mutant in the wiring would take a test that spawns the
-     * process only to assert on its exit code. vitest.config.mts leaves it out of coverage for the same reason.
-     */
-    '!src/index.mts'
-    /*
-     * scripts/ is not listed: `mutate` names what the service ships. The gate's own tooling (coverage-audit.mjs,
-     * mutation-infra*.mjs) runs around this run, not in it; mutation-infra.mjs is held to 100% coverage in
-     * vitest.config.mts and test/unit/mutationInfra.test.mts pins every message it knows and every way it fails.
-     */
-  ]
+  /*
+   * Everything the service ships, its process wiring (src/index.mts) included.
+   *
+   * scripts/ is not listed: `mutate` names what the service ships. The gate's own tooling (coverage-audit.mjs,
+   * mutation-infra*.mjs) runs around this run, not in it; mutation-infra*.mjs are held to 100% coverage in
+   * vitest.config.mts and test/unit/mutationInfra.test.mts pins every message it knows and every way it fails.
+   */
+  mutate: ['src/**/*.mts']
 }
