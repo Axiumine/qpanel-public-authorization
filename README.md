@@ -236,8 +236,9 @@ semgrep, trivy, lint, typecheck and `yarn test:cov` (100% on four metrics, integ
 on `main`, and `yarn test:mutation` (score 100) on a `v*` tag only.
 A Dependabot pull request runs its jobs on the CI runners outside the LAN (label `dependabot-ci`).
 
-A documentation-only change (a root `*.md` or a `docs/**/*.md`, added or edited) skips the slow gates: `pre-push` runs lint
-alone, CI semgrep, trivy and lint (workspace ADR-032, `.githooks/docs-only.sh`). Anything else runs every gate.
+A change that only adds or edits Markdown runs no gate and no CodeQL analysis in CI, and lint alone in `pre-push` (workspace
+ADR-085, `.githooks/docs-only.sh`). A `*.md` under `src/`, `test/`, `migrations/`, `sql/` or `redis/`, a new root `README*` or
+`LICENSE*`, and anything in doubt runs every gate.
 
 The integration suite needs the real schema and a Redis cluster, so the job starts both, throwaway, for its own length:
 
