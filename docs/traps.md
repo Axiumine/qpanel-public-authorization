@@ -131,7 +131,7 @@ no test can tell apart gets a `// Stryker disable next-line` with the argument b
   the HTTP tests cover it; do not pin Apollo back for the warning.
 - **CI builds the real schema** (README, "CI"): `gates.yml` starts PostgreSQL 18.7 and a three-master Redis cluster, runs `sql/bootstrap.sql` of the
   devDependency `@axiumine/qpanel-db-setup` with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`, and runs `yarn test:cov`
-  (and, on a `v*` tag, `yarn test:mutation`) in full. There is no `test:unit`, no `test:mutation:ci` and no hand copy of the schema: never add one back.
+  (on a pull request) and `yarn test:mutation` (on a `v*` tag) in full. There is no `test:unit`, no `test:mutation:ci` and no hand copy of the schema: never add one back.
   A new migration reaches CI by a release of qpanel-db-setup and a range bump here (Dependabot ignores the package). `gates.yml` is not
   byte-identical to the other packages' one; its Redis steps are qpanel-common's, so change them in step by hand.
 - **semgrep is native, trivy needs a writable cache**: if `~/.cache/trivy/db` is owned by root, run it with `TRIVY_CACHE_DIR` elsewhere.
