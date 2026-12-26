@@ -7,8 +7,8 @@ import { exitAfterFlush, type ExitDeps, startSentry, watchUncaught } from './lib
 import { start } from './start.mts'
 
 // The process wiring, and nothing else: it loads the env files and then Infisical, starts Sentry and the service, and stops
-// it on a signal. Everything it decides lives in start.mts, infisical.mts and lib/, which are tested; this file is exempt
-// from coverage and from mutation (coverage-exempt.txt).
+// it on a signal. What it decides beyond that lives in start.mts, infisical.mts and lib/; test/unit/index.test.mts holds the
+// order of the wiring and the way the process ends.
 const processExit: ExitDeps = { flush: Sentry.flush, exit: (status) => process.exit(status) }
 const exit = (code: number): Promise<void> => exitAfterFlush(code, processExit)
 

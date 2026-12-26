@@ -17,7 +17,7 @@ The details that `CLAUDE.md` leaves out, grouped by task. Open only the section 
 The reference project is the blueprint's public authorization service; when this file and `CLAUDE.md` are silent, do what it does.
 
 ```
-src/index.mts            process wiring only (env files, signals): exempt from coverage and mutation
+src/index.mts            process wiring only (env files, signals): covered and mutated through test/unit/index.test.mts
 src/start.mts            composition root: config, Redis, pool, Keygrip keys, server, listen, stop
 src/app.mts              Koa + Apollo: error handler, body parser, POST-only endpoint, /health
 src/config.mts           the environment, read once; messages name a variable, never a value
