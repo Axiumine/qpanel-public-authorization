@@ -2,7 +2,7 @@
 // refusal that says nothing. The server is the real one, over a database and a Redis in memory. Left out of the mutation run
 // on purpose (vitest.mutation.config.mts).
 import { createKeyspace } from '@axiumine/qpanel-common/session/keyspace'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createPasswordHasher } from '../../src/lib/auth/password.mts'
@@ -68,7 +68,7 @@ describe('any request body', HTTP, () => {
 
   it('is answered below 500, with no stack trace', async () => {
     await fc.assert(
-      fc.asyncProperty(body, contentType, async (sent, type) => {
+      fc.property(body, contentType, async (sent, type) => {
         const answer = await service.post(sent, type)
 
         expect(answer.status).toBeLessThan(500)
@@ -98,7 +98,7 @@ describe('loginAdmin', HTTP, () => {
     expect(refusal.status).toBe(401)
 
     await fc.assert(
-      fc.asyncProperty(email, password, fc.option(fc.boolean()), async (typedEmail, typed, rememberMe) => {
+      fc.property(email, password, fc.option(fc.boolean()), async (typedEmail, typed, rememberMe) => {
         world.parameters.length = 0
 
         const answer = await post(service, LOGIN, { email: typedEmail, password: typed, rememberMe })
@@ -130,7 +130,7 @@ describe('setupAdmin without the setup token', HTTP, () => {
     expect(refusal.status).toBe(403)
 
     await fc.assert(
-      fc.asyncProperty(text, email, password, async (setupToken, typedEmail, typed) => {
+      fc.property(text, email, password, async (setupToken, typedEmail, typed) => {
         const answer = await post(service, SETUP, { email: typedEmail, password: typed, setupToken })
 
         expect(answer).toEqual(refusal)
@@ -157,7 +157,7 @@ describe('confirmEmailChange with a token that names nothing', HTTP, () => {
     const token = fc.tuple(fc.stringMatching(/^[0-9A-Za-z_-]{16}$/), text).map(([mark, rest]) => `${mark}${rest}`)
 
     await fc.assert(
-      fc.asyncProperty(token, async (typed) => {
+      fc.property(token, async (typed) => {
         world.keys.length = 0
 
         const answer = await post(service, CONFIRM, { token: typed })
