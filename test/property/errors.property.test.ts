@@ -2,7 +2,7 @@
 // mutation run on purpose (vitest.mutation.config.mts).
 import { STATUS_CODES } from 'node:http'
 
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { GraphQLError } from 'graphql'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -51,7 +51,7 @@ describe('resolver, whatever its function throws', () => {
     const plain = await failing(new Error('baseline'))
 
     await fc.assert(
-      fc.asyncProperty(thrown, async ({ value }) => {
+      fc.property(thrown, async ({ value }) => {
         expect(await failing(value)).toBe(plain)
       })
     )
@@ -59,8 +59,8 @@ describe('resolver, whatever its function throws', () => {
 })
 
 describe('the error handler, whatever reached it', () => {
-  it('answers a 4xx or 5xx status and its standard name, nothing else', () => {
-    fc.assert(
+  it('answers a 4xx or 5xx status and its standard name, nothing else', async () => {
+    await fc.assert(
       fc.property(thrown, ({ hidden, value }) => {
         const status = errorStatus(value)
         const body = errorBody(value)
