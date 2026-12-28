@@ -242,7 +242,7 @@ ADR-085, `.githooks/docs-only.sh`). A `*.md` under `src/`, `test/`, `migrations/
 
 The integration suite needs the real schema and a Redis cluster, so the job starts both, throwaway, for its own length:
 
-- **PostgreSQL 18.7** in a `docker run` container, started again if its host port does not bind (image pinned by digest; parent ADR-099). The schema is built from the public package
+- **PostgreSQL 19.0** in a `docker run` container, started again if its host port does not bind (image pinned by digest; parent ADR-099). The schema is built from the public package
   `@axiumine/qpanel-db-setup`, a devDependency of this service (`^0.9.0`; no npm token anywhere): its `sql/bootstrap.sql` runs as the container's superuser with throwaway passwords, then
   `yarn qpanel-db-setup migrate up --test` applies every migration as `qpanel_test_migrator`. The tests connect as `qpanel_test_app`
   (`DATABASE_URL_TEST`). There is no hand copy of a table or a role in this repository. A new migration reaches CI after a release of

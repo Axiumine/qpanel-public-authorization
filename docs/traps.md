@@ -129,7 +129,7 @@ no test can tell apart gets a `// Stryker disable next-line` with the argument b
 
 - **`@as-integrations/koa` 3.0.0 still names Apollo Server 5 as its peer**, so `yarn install` warns. It runs on Apollo Server 6 and
   the HTTP tests cover it; do not pin Apollo back for the warning.
-- **CI builds the real schema** (README, "CI"): `gates.yml` starts PostgreSQL 18.7 and a three-master Redis cluster, runs `sql/bootstrap.sql` of the
+- **CI builds the real schema** (README, "CI"): `gates.yml` starts PostgreSQL 19.0 and a three-master Redis cluster, runs `sql/bootstrap.sql` of the
   devDependency `@axiumine/qpanel-db-setup` with throwaway passwords, then `yarn qpanel-db-setup migrate up --test`, and runs `yarn test:cov`
   (on a pull request) and `yarn test:mutation` (on a `v*` tag) in full. There is no `test:unit`, no `test:mutation:ci` and no hand copy of the schema: never add one back.
   A new migration reaches CI by a release of qpanel-db-setup and a range bump here (Dependabot ignores the package). `gates.yml` is not
