@@ -94,7 +94,7 @@ jobs:
     needs: approval
     if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
-    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || fromJSON('["self-hosted","Linux","X64"]') }}
+    runs-on: probe-db2
     # ⚠️ An exceeded `timeout-minutes` reports as `cancelled`, never as `failure`, which reads like somebody pressed a
     # button rather than like a budget running out. This stays a cap and not a removal: a hung job still dies.
     timeout-minutes: 120
